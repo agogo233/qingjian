@@ -21,6 +21,9 @@ use crate::vocabulary::{Filter, Format, Sort, View};
 #[derive(Debug, Clone)]
 pub enum Message {
     Page(PageId),
+    /// 工具栏的前后箭头：回到上一个看过的页、再走回来。
+    Back,
+    Forward,
     /// 原地改配置文件里的 `[分节] 键 = 值`。
     Set(&'static str, &'static str, toml_edit::Value),
     /// 同上，值是字符串数组。
@@ -79,8 +82,8 @@ pub enum Message {
     /// 表达式、问字两个模式键之一换成这个字母（撞了就对调）。
     ModeKey(&'static str, char),
     CheckUpdate,
-    /// 实验功能里下载这个模型（失败后的「重试」也是它）。
-    DownloadModel(qingjian_platform::LocalModel),
+    /// 实验功能里下载这个模型（模型清单里的 id；失败后的「重试」也是它）。
+    DownloadModel(String),
     /// 「词库」页从词库仓库取可下载的词库清单（失败后的「重试」也是它）。
     FetchDictIndex,
     /// 「词库」页下载清单里的这一本（id；更新与重试也是它）。
@@ -93,10 +96,12 @@ pub enum Message {
     OpenLink(String),
     /// 取消正在下的模型或词库。
     CancelDownload(Item),
-    /// 删掉下好的模型（第一下只是确认）。
-    RemoveModel(qingjian_platform::LocalModel),
-    /// 实验功能里开一个模型（`None` 是关掉，不用模型）。
-    UseModel(Option<qingjian_platform::LocalModel>),
+    /// 删掉下好的模型（id；第一下只是确认）。
+    RemoveModel(String),
+    /// 实验功能里开一个模型（id；`None` 是关掉，不用模型）。
+    UseModel(Option<String>),
+    /// 展开 / 收起 Windows 的一张展开卡片（从属项收在里面）。
+    Expand(bamboo_slip::Key),
     /// 展开 / 收起「关于」页的数据来源。
     ToggleSources,
     /// 选一个程序，从它复制的内容不进剪贴板历史。
@@ -105,8 +110,10 @@ pub enum Message {
     StatsCloud(bool),
     /// 搜索框里打字。
     Search(Edit),
-    /// 搜索框里回车：跳到第一条结果。
-    SearchFirst,
+    /// 搜索框里回车：跳到 ↑ ↓ 选到的那条，没选过跳第一条。
+    SearchCommit,
+    /// 搜索框里按 ↑ ↓（`true` 是往下）。
+    SearchStep(bool),
     /// 搜索框里 Esc：清空，回到导航。
     ClearSearch,
     /// 点了第几条搜索结果。
@@ -127,7 +134,7 @@ pub enum Message {
     /// 清空生词本（第一下只是确认）。
     VocabularyClear,
     VocabularyExport(Format),
-    /// 点了 ⓘ：打开这个网址（官网文档的一段）。
+    /// 点了 ⓘ、「了解更多」或页面的帮助：打开这个网址（官网文档的一段）。
     OpenDoc(String),
     Quit,
 }

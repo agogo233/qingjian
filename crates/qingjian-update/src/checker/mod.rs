@@ -237,7 +237,7 @@ mod tests {
             Checker::available_in(&state, "0.1.3", &config(true, UpdateChannel::Beta)).is_some()
         );
         assert!(
-            Checker::available_in(&state, "0.1.3", &config(false, UpdateChannel::Stable)).is_none()
+            Checker::available_in(&state, "0.1.3", &config(true, UpdateChannel::Stable)).is_none()
         );
     }
 

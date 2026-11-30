@@ -1,7 +1,7 @@
 # push 到 main 时构建 Windows 安装程序（Inno Setup）并作为 Actions artifact 上传，供直接下载安装。
 # 复用 apps/windows/installer/build.ps1（含 cargo 六产物、自包含运行时、ONNX、缺件校验、iscc），不内联打包逻辑。
 # 与 release.yml 的 windows job 同款：QINGJIAN_UIACCESS=0（无签名证书，Server 不嵌 uiAccess）、
-# 钉死 Inno Setup 7.1.0 与 SHA-256、数据按 data.lock 拉取。
+# 钉死 Inno Setup 7.1.0 与 SHA-256、产品数据按 models.lock / dicts.lock 拉取。
 # actions 一律钉到 commit（注释里是对应标签），Dependabot 每周提 PR 更新。
 name: win-build
 
@@ -11,7 +11,7 @@ on:
 
 permissions:
   contents: read
-  actions: write # concurrency 取消进行中运行与 upload-artifact 上传都需要
+  actions: write # delete-workflow-runs 清历史运行用
 
 concurrency:
   group: win-build-${{ github.ref }}
@@ -36,7 +36,7 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - name: Delete old workflow runs
-        uses: Mattraks/delete-workflow-runs@v2
+        uses: Mattraks/delete-workflow-runs@b3018382ca039b53d238908238bd35d1fb14f8ee # v2.1.0
         with:
           token: ${{ github.token }}
           repository: ${{ github.repository }}
@@ -48,13 +48,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: 1.96.0
+          toolchain: 1.100.0
           # 安装包另带一份 32 位 TSF DLL（build.ps1 编；32 位应用只能加载它）
           targets: i686-pc-windows-msvc
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # 产品数据按 tools/release/data.lock 钉住版本下载并校验；build.ps1 会在其后再生成越南语词表
+      # 产品数据按 tools/release/models.lock 与 dicts.lock 钉住版本下载并校验；build.ps1 会在打包前再跑一遍这两个脚本做核对
       - name: Fetch product data
         shell: bash
         env:

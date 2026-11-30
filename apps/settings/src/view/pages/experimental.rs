@@ -1,16 +1,18 @@
-//! 「实验功能」页：可以下载的本地模型，以及青简剪贴板（总开关没开时下面几项灰掉）。
-//! 本地模型一个一张卡片。没下载给「下载」，下着给进度条与「取消」，下好了才有开关与「删除」；
-//! 知意、通变两个只开一个，开了这个就关掉另一个，都关着就是不用模型（只按词库）。知意开着时下面出三档。
+//! 「实验功能」页：模型仓库清单里的本地模型，以及青简剪贴板（总开关没开时下面几项灰掉）。
+//! 清单里一个模型一张卡片（竹青一个一节，两种原生外观共一节「整句模型」），按清单的顺序；弃用的只在装着时列出来。
+//! 没下载给「下载」，下着给进度条与「取消」，下好了才有开关与「删除」；同一时间只开一个，开了这个就关掉别的，都关着就是不用模型（只按词库）。
+//! 开着的是知意（哪一版都一样）时下面出三档。
 
 use bamboo_slip::taffy::NodeId;
 use bamboo_slip::{
-    Button, DownloadRow, DownloadState, FieldValue, RenderError, Segmented, SettingRow, Switch, Ui,
-    fields, group, paragraph, section_title, toolbar,
+    Button, DownloadRow, DownloadState, FieldValue, Look, RenderError, SettingRow, Ui, fields,
+    group, paragraph, section_title, toolbar,
 };
-use qingjian_platform::{CLIPBOARD_HISTORY_LIMITS, ClipboardEdge, LocalModel, ZhiyiTier};
+use qingjian_platform::{CLIPBOARD_HISTORY_LIMITS, ClipboardEdge, ZhiyiTier};
 
-use crate::i18n::tr;
-use crate::jobs::download::{Item, Pack};
+use crate::i18n::{tr, tr_args};
+use crate::jobs::download::Item;
+use crate::jobs::model_index::{Engine, ModelEntry};
 use crate::message::Message;
 use crate::shortcut::Shortcut;
 use crate::support::Feature;
@@ -18,8 +20,9 @@ use crate::system::action::Action;
 use crate::view::Page;
 use crate::view::pages::shortcuts::recorder;
 use crate::view::parts::actions::with_notice;
-use crate::view::parts::controls::{choice, toggle_info};
-use crate::view::parts::download::{DownloadStatus, labels};
+use crate::view::parts::controls::{choice, pick, switch, toggle_info};
+use crate::view::parts::download::{DownloadStatus, labels, megabytes};
+use crate::view::parts::lists::with_actions;
 
 pub fn experimental(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderError> {
     let theme = &page.theme;
@@ -28,9 +31,20 @@ pub fn experimental(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
         out.push(paragraph(ui, theme, error, None)?);
     }
     if Feature::ExperimentalModels.here() {
-        for pack in Pack::ALL {
-            out.push(section_title(ui, theme, title(pack.model))?);
-            let rows = card(ui, page, pack)?;
+        // 竹青一个模型一节、推荐的标题写「…（推荐）」；两种原生外观共一节「整句模型」，「推荐」是名字旁的小标签
+        let native = theme.look != Look::Plain;
+        if native {
+            out.push(section_title(ui, theme, tr("experimental.section_models"))?);
+        }
+        let models = page.settings.model_index.state().items;
+        for entry in models
+            .iter()
+            .filter(|entry| !entry.deprecated || entry.installed())
+        {
+            if !native {
+                out.push(section_title(ui, theme, &title(entry))?);
+            }
+            let rows = card(ui, page, entry)?;
             out.push(group(ui, theme, &rows)?);
         }
     }
@@ -55,7 +69,7 @@ fn clipboard(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     let theme = &page.theme;
     let config = &page.settings.config.clipboard;
     let on = config.enabled;
-    let switch = Switch::new(on).build(
+    let switch = switch(page, on).build(
         ui,
         theme,
         "clipboard-enabled",
@@ -69,7 +83,7 @@ fn clipboard(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         ui,
         page,
         Shortcut::Clipboard,
-        tr("experimental.clipboard_hotkey_info"),
+        Some(tr("experimental.clipboard_hotkey_info")),
         !on,
     )?;
     let labels = ClipboardEdge::ALL.map(edge_label);
@@ -77,10 +91,12 @@ fn clipboard(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         .iter()
         .position(|edge| *edge == config.edge)
         .unwrap_or(0);
-    let edges = Segmented::new(&labels, selected).disabled(!on).build(
+    let edges = pick(
         ui,
-        theme,
+        page,
         "clipboard-edge",
+        (&labels, selected),
+        !on,
         |index| Message::set("clipboard", "edge", ClipboardEdge::ALL[index].key()),
     )?;
     let edge = SettingRow::new(tr("experimental.clipboard_edge"))
@@ -95,15 +111,20 @@ fn clipboard(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         .iter()
         .position(|limit| *limit == config.history_limit)
         .unwrap_or(2);
-    let limit = Segmented::new(&limit_labels, limit_index)
-        .disabled(!on)
-        .build(ui, theme, "clipboard-limit", |index| {
+    let limit = pick(
+        ui,
+        page,
+        "clipboard-limit",
+        (&limit_labels, limit_index),
+        !on,
+        |index| {
             Message::set(
                 "clipboard",
                 "history_limit",
                 i64::from(CLIPBOARD_HISTORY_LIMITS[index]),
             )
-        })?;
+        },
+    )?;
     let limit = SettingRow::new(tr("experimental.clipboard_limit"))
         .info(tr("experimental.clipboard_limit_info"))
         .control(limit)
@@ -163,7 +184,8 @@ fn clipboard(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     Ok(out)
 }
 
-/// 不记录的程序：自成一节，标题下一行说明与「添加程序」，再是加过的程序，一个一行带「移除」。
+/// 不记录的程序：自成一节，标题下一行说明，再是加过的程序，一个一行带「移除」。
+/// 竹青把「添加程序」放在说明右边；照系统设置画时它是列表最上面的一行（[`with_actions`]）。
 fn excluded_apps(ui: &mut Ui<Message>, page: &Page, on: bool) -> Result<Vec<NodeId>, RenderError> {
     let theme = &page.theme;
     let config = &page.settings.config.clipboard;
@@ -176,7 +198,6 @@ fn excluded_apps(ui: &mut Ui<Message>, page: &Page, on: bool) -> Result<Vec<Node
     let add = Button::new(tr("experimental.clipboard_add_app"))
         .disabled(!on)
         .build(ui, theme, "clipboard-add-app", Message::ExcludeClipboardApp)?;
-    out.push(toolbar(ui, theme, &[note, add])?);
     let mut rows = Vec::new();
     for app in &config.excluded_apps {
         let kept: Vec<String> = config
@@ -195,68 +216,90 @@ fn excluded_apps(ui: &mut Ui<Message>, page: &Page, on: bool) -> Result<Vec<Node
             )?;
         rows.push(SettingRow::new(app).control(remove).build(ui, theme)?);
     }
-    if !rows.is_empty() {
-        out.push(group(ui, theme, &rows)?);
+    if theme.look == Look::Plain {
+        out.push(toolbar(ui, theme, &[note, add])?);
+        if !rows.is_empty() {
+            out.push(group(ui, theme, &rows)?);
+        }
+        return Ok(out);
     }
+    out.push(note);
+    let action = SettingRow::new(tr("experimental.clipboard_apps"))
+        .control(add)
+        .build(ui, theme)?;
+    let rows = with_actions(rows, vec![action]);
+    out.push(group(ui, theme, &rows)?);
     Ok(out)
 }
 
-fn title(model: LocalModel) -> &'static str {
-    match model {
-        LocalModel::Zhiyi => tr("experimental.zhiyi_recommended"),
-        _ => model.label(),
+/// 竹青的节标题：推荐的那个带「（推荐）」。
+fn title(entry: &ModelEntry) -> String {
+    if entry.recommended {
+        tr_args("experimental.recommended_title", &[("name", &entry.name)])
+    } else {
+        entry.name.clone()
     }
 }
 
-fn description(model: LocalModel) -> &'static str {
-    match model {
-        LocalModel::Zhiyi => tr("experimental.zhiyi_description"),
-        LocalModel::Tongbian => tr("experimental.tongbian_description"),
+/// 卡片上的说明：认得的模型用界面语言的译文，清单新加的用清单里写的。
+fn description(entry: &ModelEntry) -> &str {
+    match entry.id.as_str() {
+        "zhiyi" => tr("experimental.zhiyi_description"),
+        "zhiyi-feather" => tr("experimental.feather_description"),
+        "hanzhang-tongbian" => tr("experimental.tongbian_description"),
+        _ => entry.description.trim_end_matches(['。', '.']),
     }
 }
 
 /// 一个模型一张卡片：下载项一行（装好后右边多一个开关），开着知意时下面再一行选档位。
-fn card(ui: &mut Ui<Message>, page: &Page, pack: Pack) -> Result<Vec<NodeId>, RenderError> {
+fn card(ui: &mut Ui<Message>, page: &Page, entry: &ModelEntry) -> Result<Vec<NodeId>, RenderError> {
     let theme = &page.theme;
     let settings = page.settings;
-    let model = &settings.config.model;
-    let on = model.enabled && model.name == pack.model;
-    let item = Item::Model(pack.model);
+    let id = entry.id.as_str();
+    let on = settings.model_on(entry);
+    let item = Item::Model(entry.id.clone());
     let status = DownloadStatus::of(page, &item);
-    let switch = if pack.installed() {
-        Some(Switch::new(on).build(
+    let installed = entry.installed();
+    let switch = if installed {
+        Some(switch(page, on).build(
             ui,
             theme,
-            ("use", pack.tag),
-            Message::UseModel((!on).then_some(pack.model)),
+            ("use", id),
+            Message::UseModel((!on).then(|| entry.id.clone())),
         )?)
     } else {
         None
     };
-    let state = status.state(pack.installed().then_some(false));
-    let row = DownloadRow::new(pack.model.label(), state, labels())
-        .detail(description(pack.model))
+    let state = status.state(installed.then_some(false));
+    let native = theme.look != Look::Plain;
+    let size = megabytes(entry.bytes());
+    let row = DownloadRow::new(&entry.name, state, labels())
+        .detail(description(entry))
+        .highlight((native && entry.recommended).then(|| tr("experimental.recommended")))
+        .badge(entry.deprecated.then(|| tr("experimental.deprecated")))
         .caption(|ui| {
             fields(
                 ui,
                 theme,
-                &[(tr("dictionaries.size"), FieldValue::Text(pack.size))],
+                &[(tr("dictionaries.size"), FieldValue::Text(&size))],
             )
         })
-        .armed(settings.remove_armed == Some(pack.model))
+        .blocked(entry.needs_newer_app())
+        .armed(settings.remove_armed.as_deref() == Some(id))
         .extra(switch)
         .build(
             ui,
             theme,
-            pack.tag,
+            ("model", id),
             (
-                Message::DownloadModel(pack.model),
-                Message::CancelDownload(Item::Model(pack.model)),
-                Message::RemoveModel(pack.model),
+                Message::DownloadModel(entry.id.clone()),
+                Message::CancelDownload(item.clone()),
+                Message::RemoveModel(entry.id.clone()),
             ),
         )?;
     let mut rows = vec![row];
-    if matches!(state, DownloadState::Installed { .. }) && on && pack.model == LocalModel::Zhiyi {
+    if matches!(state, DownloadState::Installed { .. }) && on && entry.engine == Engine::Zhiyi {
+        let model = &settings.config.model;
         let tiers = choice(
             ui,
             page,
@@ -268,6 +311,7 @@ fn card(ui: &mut Ui<Message>, page: &Page, pack: Pack) -> Result<Vec<NodeId>, Re
         )?;
         rows.push(
             SettingRow::new(tr("experimental.tier"))
+                .info(tr("experimental.tier_info"))
                 .control(tiers)
                 .build(ui, theme)?,
         );

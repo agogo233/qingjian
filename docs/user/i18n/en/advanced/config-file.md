@@ -28,7 +28,7 @@ All settings are kept in one TOML text file, `config.toml`, with a note for ever
 | Entry | Settings window | Notes |
 |---|---|---|
 | `[general] scheme` | 输入 → 拼音 (Input → Pinyin) | `pinyin` (full pinyin), `xiaohe`, `ziranma`, `microsoft`, `sogou`, `abc`, `xiaolang`, `shoudao`, `jiajia`, `ziguang`, `zhuyin`, or the folder name of a custom scheme |
-| `[general] hold_selections` | 输入 → 分次选词先不上屏 (Input → Keep partial picks until done) | `true` / `false` |
+| `[general] hold_selections` | 输入 → 整段确认后上屏 (Input → Commit split selections together) | `true` / `false` |
 | `[fuzzy]` section | 输入 → 模糊音 (Input → Fuzzy pinyin) | The ten built-in pairs `z_zh` … `eng_ong` are each `true` / `false`; `custom` lists your own rules, e.g. `["ian=iang", "fa=hua"]`, and `custom_off` lists the ones turned off; see [Custom rules](../input/fuzzy-and-shuangpin.md#Custom-rules) |
 | `[auto_phrase] enabled` | Input → Automatic Wubi phrases → Learn new Wubi phrases automatically | `true` (default) / `false`; only controls consecutive Wubi learning, without affecting Pinyin, Shuangpin, existing words or frequency learning |
 | `[auto_phrase] max_chars` | Input → Automatic Wubi phrases → Maximum phrase length | 2–10 Chinese characters for Wubi phrases, default 4; out-of-range values are clamped; code length is unchanged and Pinyin/Shuangpin phrase memory is unaffected |
@@ -42,13 +42,14 @@ All settings are kept in one TOML text file, `config.toml`, with a note for ever
 | `[general] english_max_in_chinese` | 候选 → 英文候选最多几个 (Candidates → Maximum English candidates) | `1`–`4`, default `4` |
 | `[general] english_min_position` | 候选 → 英文词最高排到第几位 (Candidates → Highest position for English words) | `1`–`9`, default `1` (no limit) |
 | `[model] enabled` | 候选 → 本地整句模型 (Candidates → Local sentence model) | `true` / `false` (default) |
-| `[model] name`, `zhiyi_tier` | 实验功能 (Experimental features) → which model, Zhiyi's level | `name`: `tongbian` (default), `zhiyi`; if the chosen model isn't downloaded, no model is used (an old `zhiwei` reads as `tongbian`). `zhiyi_tier`: `saver`, `balanced` (default), `accurate` |
+| `[model] name`, `zhiyi_model`, `zhiyi_tier` | 实验功能 (Experimental features) → which model, which Zhiyi version, Zhiyi's level | `name`: `tongbian` (default), `zhiyi`; if the chosen model isn't downloaded, no model is used (an old `zhiwei` reads as `tongbian`). `zhiyi_model`: `zhiyi` (default, 1.4V2-Long-L12), `zhiyi-feather` (zhen-feather-preview-1121). `zhiyi_tier`: `saver`, `balanced` (default), `accurate` |
 | `[model] context_memory_seconds` | Configuration file only | When an app doesn't share the text before the cursor, how long what you just typed counts as context; default 60, 0 means always |
-| `[general] english_mode` | 中英文 → 英文模式 (Chinese/English → English mode) | `false` keeps it in Chinese |
-| `[shortcut] switch_mode` | 中英文 → 切换键 (Chinese/English → Switch key) | A list, such as `["shift", "control"]` |
-| `[general] default_english`, `remember_mode_per_app` | 中英文 → 默认英文模式, 按应用记住中英模式 (Chinese/English → Start in English mode, Remember mode per app) | `true` / `false` |
-| `[general] shift_letter` | 中英文 → Shift + 字母 (Chinese/English → Shift + letter) | `passthrough` (to the app, default) or `compose` (join the input) |
-| `[general] punct_commits` | 中英文 → 标点先上屏候选 (Chinese/English → Punctuation commits the candidate first) | `true` / `false` |
+| `[general] english_mode` | 输入法切换 → 英文模式 (Input Method Switching → English mode) | `false` keeps it in Chinese |
+| `[shortcut] switch_mode` | 输入法切换 → 切换键 (Input Method Switching → Switch key) | A list, such as `["shift", "control"]` |
+| `[general] default_english`, `remember_mode_per_app` | 输入法切换 → 默认英文模式, 按应用记住中英模式 (Input Method Switching → Start in English mode, Remember mode per app) | `true` / `false` |
+| `[general] shift_letter` | 输入法切换 → Shift + 字母 (Input Method Switching → Shift + letter) | `passthrough` (to the app, default) or `compose` (join the input) |
+| `[general] zero_initial_abbreviation` | 输入 → 零声母简写 (Input → Zero-initial abbreviations) | `true` / `false` (default off). 全拼下零声母音节用一个字母代表 (In full pinyin a zero-initial syllable may be typed with one letter): `aquan` 出「安全」、`e'liao` 出「饵料」. Off, segmentation is exactly as without this option |
+| `[general] punct_commits` | 输入法切换 → 标点先上屏候选 (Input Method Switching → Punctuation commits the candidate first) | `true` / `false` |
 | `[general] preedit` | 外观 → 拼音显示位置 (Appearance → Pinyin position) | `both`, `inline`, `window` |
 | `[general] page_keys` | 快捷键 → 翻页键 (Shortcuts → Paging keys) | `"[]"`, `",."`, `"-="` |
 | `[shortcut] extra_page_keys` | 快捷键 → 额外翻页键 (Shortcuts → Extra paging keys) | A list, such as `["[]", ",.", "-="]`; empty by default |
@@ -70,7 +71,7 @@ All settings are kept in one TOML text file, `config.toml`, with a note for ever
 
 ### The app list for English candidates
 
-Which apps get candidates in English mode is decided by the list in the `apps` part of the configuration file (when 设置 → 中英文 → 只在写字的应用里给 (Settings → Chinese/English → Only in writing apps) is on). Each entry in the list has a note; add or remove apps as described.
+Which apps get candidates in English mode is decided by the list in the `apps` part of the configuration file (when 设置 → 输入法切换 → 只在写字的应用里给 (Settings → Input Method Switching → Only in writing apps) is on). Each entry in the list has a note; add or remove apps as described.
 
 ## AI services
 

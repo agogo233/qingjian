@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, AtomicUsize, Mutex, Ordering};
 use std::time::Duration;
 
 use super::{PeerStatus, SyncEvent, SyncOptions, SyncService};
-use super::{admit, MAX_CONNECTIONS};
+use super::{MAX_CONNECTIONS, admit_with};
 use crate::error::SyncError;
 use crate::record::{Record, Stamp};
 use crate::sync::Replica;
@@ -176,33 +176,25 @@ fn pair_push_and_refuse_after_unpair() {
     }
 }
 
-/// 连接名额：占满 `MAX_CONNECTIONS` 个后 `admit` 拒绝，腾位后又能进。
-/// 全局计数可能被并发的连接测试占着名额，所以用循环争取，不假定进来时是空。
+/// 连接名额：占满 `MAX_CONNECTIONS` 个后拒绝，腾位后又能进。
+/// 走本测试自己那套计数，不挤占进程里真的在处理的连接，所以不用循环等名额。
 #[test]
 fn admit_caps_concurrent_incoming_connections() {
+    let active = AtomicUsize::new(0);
     let mut held = Vec::new();
     for _ in 0..MAX_CONNECTIONS {
-        let guard = loop {
-            if let Some(guard) = admit() {
-                break guard;
-            }
-            // 名额被同时跑的其它测试占着，等它们腾位
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        let guard = admit_with(&active, MAX_CONNECTIONS).expect("名额没满就该占得到");
         held.push(guard);
     }
     assert!(
-        matches!(admit(), None),
+        admit_with(&active, MAX_CONNECTIONS).is_none(),
         "占满 {} 个后应拒绝新连接",
         MAX_CONNECTIONS
     );
     drop(held);
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while std::time::Instant::now() < deadline {
-        if admit().is_some() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    panic!("名额腾出后应能重新 admit");
+    assert_eq!(active.load(Ordering::Relaxed), 0, "guard 丢掉后名额要归零");
+    assert!(
+        admit_with(&active, MAX_CONNECTIONS).is_some(),
+        "名额腾出后应能重新占名额"
+    );
 }

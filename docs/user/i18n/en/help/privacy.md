@@ -10,16 +10,16 @@ Qingjian doesn't upload what you type. Pinyin conversion, dictionaries, learning
 
 Only in these cases:
 
-- **Checking for updates**: once a day, see below.
+- **Checking for updates**: off by default; when on, once a day, see below.
 - **AI services**: off by default; when on, data goes straight from your device to the provider you entered, never through Qingjian. For what's sent, see [AI services](../cloud/index.md#What-gets-sent).
 - **Voice input on Android**: while you speak, the audio is sent to the speech recognition service you entered; see [Android](../platforms/android.md#Voice-input).
 
 ### Checking for updates
 
-Once a day, the macOS and Windows versions read the version list (a static file) from the official site qingjian.app. When there's a new version, it's announced in the input method menu (macOS), the right-click menu of the 中 / 英 icon on the taskbar (Windows) and the 关于 (About) page in Settings; nothing is downloaded or installed automatically.
+Once a day, when 自动检查更新 (Check for updates automatically) is on, the macOS and Windows versions read the version list (a static file) from the official site qingjian.app. When there's a new version, it's announced in the input method menu (macOS), the right-click menu of the 中 / 英 icon on the taskbar (Windows) and the 关于 (About) page in Settings; nothing is downloaded or installed automatically.
 The request carries no account, device identifier or anything you've typed, only what any network request necessarily carries (your IP address and Qingjian's version number). The version list is digitally signed, and anything that fails verification is ignored.
 
-Turn off 自动检查更新 (Check for updates automatically) under 设置 → 关于 (Settings → About) and it no longer checks online; 渠道 (Channel) lets you see only stable releases or betas too.
+自动检查更新 (Check for updates automatically) is off by default, and nothing checks online in that state; turn it on under 设置 → 关于 (Settings → About) and it checks once a day. You can also run 立即检查 (Check now) to check manually at any time, and a new version found that way is announced just the same. 渠道 (Channel) lets you see only stable releases or betas too.
 
 ## What it records on your device
 

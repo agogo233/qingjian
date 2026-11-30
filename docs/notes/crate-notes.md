@@ -92,10 +92,14 @@ CandidateLayout 保持 `set_cloud` 的首页末尾布局与本地首项；`set_c
 `english`（英文模式候选）/ `traditional`（繁体输出：`[general] traditional_variant` 四选一，`off` / `taiwan` / `hongkong` / `standard` 对应 OpenCC 的 s2tw / s2hk / s2t，都只换字形；旧键 `traditional = true` 读成 taiwan，开发版在旧键里写过的字符串（`traditional = "off"`）按同一套写法读。新写法换键名是为了退回旧版本时旧版只认布尔、不会整个配置解析失败，字典由 `ferrous-opencc` 在编译期编进产物、运行时不读外部文件）/ `engine`（`query::EnglishTail`：句末英文词并入整句，`woxiangxuehaorust` → 我想学好rust，尾段也像拼音时按分数与拼音读法比；比分与第二条整句里的拼音读法都按整句的切分规则挑——`sentence_segmentation`，不是切分器打平时贪心的那种，否则 `zhengcenanti` 拿 zheng cen an ti 的 政策安提 去比，政策anti 赢、政策难题 连候选都没有）。
 辅码（`engine/aux_code.rs`）：`Engine.aux_code: Option<String>` 是码段（`None` 拼音态，`Some("")` 刚触发或删空停在辅码态——`Engine.aux_keep_empty`，配置 `[general] aux_code_keep_empty` 缺省开），
 不进 `Composition`；`aux_trigger`（配的触发键 + 光标在段尾 + 作用域能完整切分 + 双拼韵母键优先）、`enter_aux`、
-`push_aux_code`（只收 a-z）、`clear_aux`；退格在辅码态内部分派（删码；删空按 `aux_keep_empty` 停在辅码态或回拼音态，空码段再退格退出），`commit_with` / `take_raw` /
-`punctuate` / `clear` 都收尾清码。查询在 `rank` 之后**反向过滤**：候选词逐个 `AuxCodeLookup::code_with_prefix`
-（码表在 `Engine.aux_codes`，`set_aux_codes` 注入），不命中的隐藏，命中的按「完全匹配码 > 码长降序 > 原词频序」
-重排（stable sort 保住原序），命中码（没在筛码时是词的首条码）写进 `Candidate.aux_code`；码段非空时跳过整句 / 英文 / 快捷 / emoji / 自定义短语
+`push_aux_code`（只收 a-z）、`clear_aux`；退格在辅码态内部分派，而且只在光标停在拼音段末尾时删码段
+（光标挪到中间时删的是光标前那个字母，码段留着，删到行首就停住，回末尾再接着删码）；删空按 `aux_keep_empty` 停在辅码态或回拼音态，空码段再退格退出，`commit_with` / `take_raw` /
+`punctuate` / `clear` 都收尾清码。查询在 `rank` 之后按码段处理，两种模式看 `Engine.aux_weighting`（配置
+`[general] aux_code_weighting`，缺省关）：关着是**过滤**，候选词逐个 `AuxCodeLookup::code_with_prefix`（码表在
+`Engine.aux_codes`，`set_aux_codes` 注入），对不上码的一条不出；开着是**加权**，命中的按「完全匹配码 > 码长降序 >
+原词频序」排到前面（stable sort 保住原序），不命中的一条不少地接在后面（码猜错时用户还能退回原来那批），一个都
+没命中时先走「组词 / 拆字」的提示候选（见 `query/aux_hint.rs`）——提示候选与补尾都只在加权模式下走。命中码（没在
+筛码时是词的首条码）写进 `Candidate.aux_code`；码段非空时跳过整句 / 英文 / 快捷 / emoji / 自定义短语
 与云联想。preedit 分段多出 [触发键 `Typed`][码段 `MarkedKind::AuxCode`]，见 `Query::marked_segments`。
 拼音行按哪种切分画是 `Query::spelled`：缺省对着首选候选挑（与候选音节逐个相同的最多，其次是候选音节以敲的开头），壳换了高亮调 `Query::follow`（`ganga` 高亮 尴尬 是 `gan'ga`、刚啊 是 `gang'a`）；
 mac 存在 `Session::spelling`（`Host::follow_highlight`）、Windows / Linux 存在 `Composed::Candidates.spelling`，出帧时比一下高亮候选的切法，不同才重拼。Android 没有高亮移动，只跟首选。
@@ -107,8 +111,10 @@ mac 存在 `Session::spelling`（`Host::follow_highlight`）、Windows / Linux �
 编码按前缀查表，`CandidateKind::Code` 的候选 `syllables` 为空、上屏吃掉整段作用域（`whole_scope`）。只用形码时 `query_code` 照拼音配 emoji（`insert_emoji` 也认 `Code`）与「日期 / 时间 / 星期」的快捷写法，`rq` / `sj` / `xq` 的快捷候选插在编码打全的词之后（这几个也是常用字的编码前缀）；混输的拼音那半自己配，形码这半不再配。
 混输是「拼音那条 Query 前面插上形码候选」：拼音读不出来时（`ggll`）整个按形码走，两边都空才算错；
 按文本去重，编码打全的形码词在前、拼音居中、只命中前缀的形码词垫后（一律形码在前的话 `kai` 的首选会变成编码 `kaik` 的词）；混输下模式键同双拼换成大写，满码长度（`CodeScheme::code_length`，缺省取 `CodeTable::full_code_len` 即最常见的编码长度，五笔是 4；极点码表里有条写错的 5 码 `TF卡 ttfhh`，取最长会把满码拖成 5）以内不做拼写纠错，超出码长自然只剩拼音。
-只用形码时还有两条按键规则（`engine/code_keys.rs`，混输下都不生效）：`code_tops(c)` 判断满码再敲字母要不要先顶字，由壳上屏**高亮**候选再收这个字母；
+形码的两条按键规则在 `engine/code_keys.rs`：`code_tops(c)` 判断满码再敲字母要不要先顶字，由壳上屏**高亮**候选再收这个字母；
 `commit_unique_code()` 在壳每收一个字母后调，全码满码且码表里只有一个词时 Core 自己按首选上屏（走完整 `query` 拿出 Core 的那份候选，繁体输出照样对）。
+纯形码沿用 `auto_commit` / `top`；混输单独用 `mixed_auto_commit` / `mixed_top`，缺省都关。五笔恰好 4 码才判唯一，短码不上屏，静态表与学习词共同判重。
+混输开启 `mixed_top` 时前缀形码也排到拼音前，满码后的下一字母顶出高亮候选并起新码；不开启时候选顺序与连续拼音保持原样。`composing_code()` 仍只认纯形码，不改变混输的标点和空码处理。
 `composing_code()` 告诉壳「单用形码、缓冲区是一段编码」：壳据此让会转全角的标点总是先上屏高亮候选（不看 `punct_commits`），
 编码查不到词（空码）时 `commit_highlighted` 清掉编码而不是原样上屏字母（回车仍原样上屏）。
 码表里编码不全是字母的行在 `CodeTable::parse` 时跳过（形码查询只收小写字母）。
@@ -134,8 +140,10 @@ mac 存在 `Session::spelling`（`Host::follow_highlight`）、Windows / Linux �
   条数与最高位次两档：`english_max_in_chinese`（1–4，缺省 4 = 1 条精确词 + 最多 3 条补全；1 只留最靠前的一条）与
   `english_min_position`（1–9，缺省 1 不限）；`extras::place_english` 在整句也插进来之后把英文块挪到第 K 位，没有中文候选时不动。
   双拼 / 注音末尾落单的一键是正常的「还没敲完」，若连同前面的音节正好拼出词库里的整词（`veg` → 这个），整串不算「拼音不像话」：
-  英文候选不让到第一、也不给补全（`query::phonetic` 里的 `covered_by_word`，全拼的落单字母另有「可能敲反了」的意思，不适用），
-  拼不出整词（`cat`）时英文照旧排第一（#753）。
+  英文候选不让到第一、也不给补全（`query::phonetic` 里的 `decoded_covered`），拼不出整词（`cat`）时英文照旧排第一（#753）。
+  全拼下两字母英文词（`wm` → Wm、`hz` → Hz、`cf` → cf、`mp` → MP）未选过时让中文先，选过一次即恢复首位；仅末尾落单声母且词级已有整词覆盖全部输入时（`shij`/`wod`/`dans`）精确英文词（`key`/`went`）照旧，但不再出非精确英文补全；纯简拼有整词覆盖时（`wsm`/`csh`）非精确补全不抢首位；随包英文词表补全过滤掉有真实 wordfreq 统计且低于 `MIN_COMPLETION_FREQUENCY`（3000，即 Zipf 3.0）的生僻词（词频 0 的手工技术词如 `TailwindCSS` 照常放行）。
+  纯简拼（所有音节均为不完整声母）在词级排序里 `abbreviated` 统一记 0，使 `zh`/`ch`/`sh` 与 `z+h`/`c+h`/`s+h` 按上下文分公平竞争；≥ 4 键含 `zh`/`ch`/`sh` 的纯简拼整句走字节偏移音节 DAG（`convert_lattice_paths`，双字母声母边带 `DIGRAPH_INITIAL_PENALTY` = 3.0 的跨音节数均衡代价）；含简拼的半打混拼（如 `bzhida` 差最后一字母 `o`）若词级已有末音节真扩展的主词库整词且得分高于拼凑整句，不让整句碎片抢位。
+  整段拼写纠错在枚举编辑变体前先按元音/辅音下界与连续辅音团长度短路长纯简拼（`can_reach_valid_pinyin_in_one_edit`，无假阴性），并延迟到确实产出合法变体后才算 `raw_score`。
 - 中西文自动空格（`spacing` 判交界，`engine/spacing.rs` 判上文；配置 `[general] auto_space`，缺省关）：`commit` / `take_raw` 自己补前导空格并把它记成一次直通，
   候选内部的交界在 `commit_with` 里补、`LastCommit.chars` 按补后的字数记；直通字符由壳先问 `auto_space_before`。上文取最近一条没退格的上屏末字，
   还没上屏过时用组句首键读到的应用前文（`rescoring_before`），删了一半或焦点离开后不知道上文就不补。
@@ -158,6 +166,16 @@ mac 存在 `Session::spelling`（`Host::follow_highlight`）、Windows / Linux �
   冻结回放里 上屏（shangping）被 商品、这俩（zhelia）被 这里、肃然 被 虽然 顶掉，词首选 −15、整句 −22。
   读不通时照旧噪声信道比。开关 `[general] spelling_correction`（`Engine::set_spelling_correction`，CLI `--no-spelling-correction`，缺省开）：
   关掉后 `find_correction` 直接返回、`expand_positions` 不加敲错边，个人敲错表留着不用。
+- 零声母简写（`parser`、`Syllable::implied`）：标准简拼「零声母音节用韵头的单韵母代表」——`a` 代表 a / ai / an / ang / ao，
+  `e` 代表 e / ei / en / eng / er，`o` 代表 o / ou，按「音节在不在串里」决定吃掉几个字母（`ao` 整段吃掉 = 奥秘的简拼，
+  `aquan` 的 `a` 只吃一个字母，代表 `an`）。`Syllable.text` 仍是敲的字母（拼音行、覆盖长度、学习记录都用它），
+  `implied` 只在 `pattern()` 里生效且是完整音节。三条边界：末段只剩一个字母时不展开（`xia` 的 `a` 是「啊」，
+  再产 `xi` + `a(an)` 会把「先 / 想」挤出首位）；从长串里猜出来的简写排在同样长的全拼切分后面（否则 `rengemianju`
+  会变成「仍恩面具」）；用户自己用 `'` 封出来的单字母段（`e'liao` 的 `e`）不降权，而且这种输入不给整句候选
+  （`converting::insert_sentence` 直接返回 —— 用它拼整句净出「嗯聊」这类东西，还会把 饵料 挤到第二）。
+  开关 `[general] zero_initial_abbreviation`（`Engine::set_zero_initial_abbreviation`，CLI `--zero-initial-abbreviation`，
+  缺省关）：关着时切分与不带这个功能完全一致，只作用于全拼（双拼 / 注音不进 `parser::segment`）。下发用线程本地而不是全局静态，
+  测试并行时一条用例打开不影响别的用例（`engine/tests` 的 `Abbreviation` 守卫负责开关回来）。
 
 通讯录（`contacts/`、`engine/contacts.rs`，设计见 `docs/design/contacts.md`）：`ContactBook::build` 把壳交来的 `Contact` 收成名字词库（TSV 拼出来再 `Dictionary::parse`，词频 `NAME_FREQUENCY` = 1000，只够进整句词图）与名字 → 内容表。
 读音先看多音字姓（`contacts/surname.rs`），再试整词在主词库里的读音（各字读音组合最多 32 种），否则逐字取 `zhuyin::tone::readings` 的第一个；单字表没有的字由 `Engine::set_contacts` 扫一遍主词库的单字词条补。
@@ -192,7 +210,8 @@ mac 存在 `Session::spelling`（`Host::follow_highlight`）、Windows / Linux �
   原样上屏的串要像一个词才学：`MIN_ENGLISH_WORD_LETTERS` = 2 到 `MAX_ENGLISH_WORD_LETTERS` = 15 个字母、切不成完整拼音、
   也不能读成「拼音头 + 英文尾」——打不出来时整串上屏的失败拼音学进去会反过来堵住混输那条路，越打不出来学得越多）、
   个人敲错表（`user-typos.tsv`，接受过的 (敲的, 要的) 音节对，词图敲错边与整段纠错的代价按它打折）与个人 n-gram（`user-ngram.tsv`，Core `sentence::UserNgram`，
-  二元 + 三元在线计数，整句转换与词级排序里与静态模型插值；Tab 接受的云端整句按 `sentence::segment_text` 切词后也记；
+  二元 + 三元在线计数，整句转换与词级排序里与静态模型插值；Tab 接受的云端整句按 `sentence::segment_text` 切词后也记，
+  切出的词逐词反查词库对齐读音后，满足本地整句条件（单句、全是多字词、最多 6 字）的以整句读音为键走 `finish_buffer` 回灌成用户词（issue #604），撤销走 `LastCommit::phrase`；
   连着选出的两个词记够次数自动造词进用户词：同段拼音一次、分段三次，相邻两词合计最多 4 字；一段拼音分几次选完的整段记忆一次即学，最多 20 字）。
   `[auto_phrase]`（默认开启、4 字，2～10 字）只控制五笔连续组词，`Engine::set_auto_phrase` 改值只清形码窗口，不打断拼音学习链。
   学习组件的注入、学习总开关与五笔组词设置集中在 `engine/setup/learning.rs`；设置页通过 `support::Feature::AutoPhrase` 登记平台支持，与形码一样，Linux 壳接入前标为待实现并隐藏整组控件及搜索项。
@@ -303,8 +322,14 @@ DirectML 试过不用：每次打分的序列长度都不同，Radeon 880M 集�
 分词是自己的 `zhiyi::bpe`（只编码）而不是 `tokenizers`：25.6 万词、58 万条合并规则的 `tokenizer.json` 用 `tokenizers` 读要常驻 65 MB、
 加载时峰值多 300 MB，自己只留编码要的两张表，知意常驻 −35 MB、加载峰值 656 → 384 MB（CLI 实测）。
 与 `tokenizers` 逐 token 对拍：`zhiyi::tests::tokenizes_like_the_reference_tokenizer`（仓库 `docs/` 每篇文档的每一行与全文，设知意模型目录才跑）。
-ONNX 版另有 composition 头 `char_logits`（每个拼音槽位一行、6163 字的 logits，列与 `unified_vocab.json` 的 `chars` 对应），
-`ChoiceScorer::compose` 取它、逐行 log softmax，接到 Core 的 `ChoiceModel::compose`；candle 版没接这个头，返回 `None`。
+两代模型同一份代码：1.4V2-Long-L12（12 层宽 384、头 2 层）与 zhen-feather（2026-11-21 起，8 层宽 256、头 1 层），按模型包认格式，不另设开关。
+feather 的 `unified_vocab.json` 有 `choice_compact`：候选前不放 `<mask>`、标记是候选第一个 token（`Bpe::encode_bare`，不补 `▁`），candle 版在那里加 `cand_emb`；
+`config.json` 的 `prefix_mask` 让开头一段（到第一个 `<eos>`）只看自己（`zhiyi::mask`，编码器与头都用），层数、宽度都读 `config.json`。
+composition 头 `char_logits`（每个拼音槽位一行，列与 `unified_vocab.json` 的 `chars` 对应：L12 6163 字、feather 9067 字），
+`ChoiceScorer::compose` 取它，接到 Core 的 `ChoiceModel::compose`。feather 的整句序列是 `<bos> 已输入的上文: 上文 <eos> <mask>×音节 <eos>`、不带候选
+（ONNX 给一个屏蔽掉的标记），L12 照旧带一个空候选占位；candle 版只接 feather 那种与选词共用的头，L12 的整句头在另一组权重上，返回 `None`。
+每行只在这个音节读得出的字里做 log softmax（`zhiyi::readings`，`unified_vocab.json` 的 `readings`），读不出的字为负无穷：
+模型说明规定只在这些字里比较，Core 的字分数又以这一行最好的字为参照，参照得是读得出的字。
 它对每个音节各自出分布，字与字之间不管连贯（单用它逐位取最好：`yanxiashigong` → 眼下是公），所以只当整句词图里的字分数用，成词交给词图。
 
 Core 侧（`engine/choice`）：整句转换前按（前文, 音节串）取这张字分布表（`Engine::char_table`），没有就记下、和选词打分一起在停顿后送后台，
@@ -436,7 +461,7 @@ Common Crawl、CSL、SkyPile、C4 的统计），可按 GPL-3.0-or-later 使用�
 `shuangpin_schemes`：用户双拼方案的发现，与形码共用 `schemes/` 目录与 id 规则，`scheme.toml` 写 `type = "shuangpin"` 的才算（形码那边见到它跳过）；
 `base` 拿内置方案当底子，`[initials]` / `[finals]` / `[zero]` 按键（零声母按音节）整条替换。内置九套仍编在 Core 里：回放与 CLI 不依赖外部文件，日志里的 `xiaohe` 永远是同一套键位。
 `SchemeSlot`（`scheme/slot.rs`）是壳持有的「装着哪套」，两侧一起装：每次配置热加载都按配置重新找方案，但形码方案（含规则）与码表文件的修改时间、长度都没变时不重读码表——
-热加载多半是改了别的设置，8.9 万条每次重读是白花的；只改了 `[code.<id>]` 的规则走 `Engine::set_code_rules`，也不重读。
+热加载多半是改了别的设置，8.9 万条每次重读是白花的；只改了 `[code.<id>]` 的规则走 `Engine::set_code_rules` / `set_mixed_code_rules`，也不重读。混输两个开关只在用户配置中显式启用，不继承方案自带的纯形码开关。
 双拼键位表很小，每次重读、变了才换进引擎。`SchemeSlot::apply` 直接收 `&Config`，三条输入（拼音侧、形码 id、规则）都从配置取。
 id 不能撞拼音侧的写法与日志里的 `wubi`（`is_valid_id`），因为输入日志把两侧拼成 `<拼音>+<形码键>`，86 五笔的日志键沿用 `wubi`（`CodeSchemeEntry::log_key`）。
 目录坏了、码表不在的方案跳过并记日志；选了却找不到的方案壳里警告并按拼音跑。
@@ -454,8 +479,8 @@ id 不能撞拼音侧的写法与日志里的 `wubi`（`is_valid_id`），因为
 `set_value` 用 toml_edit 原地改键保留注释；`[model] enabled` 本地整句模型开关，`LocalModelConfig`；
 中英模式两项：`[shortcut] switch_mode`（`SwitchKeys`：勾选 shift / control / ctrl+alt+space，可多选，老配置的单个字符串照读）与 `[general] english_mode`（内置英文模式总开关））；
 `UserDirs` 是用户目录的分类布局，三个桌面平台的输入法与设置程序共用：根下只留 `config.toml`，`learning/`（`FrequencyLearner` 的几张表、个人释义表）、
-`records/`（输入统计、生词本、面板与 AI 用量、输入日志）、`custom/`（导入的 `dicts/` `code_dicts/` `codes/`、自制 `schemes/` `themes/`）、`clipboard/`，
-下载与缓存在「本机」根下的 `downloads/`（`dicts/` `glossaries/` `models/`，设置程序按这个相对位置装）与 `cache/`（词库列表缓存、`update.json`）；
+`records/`（输入统计、生词本、面板与 AI 用量、输入日志）、`custom/`（导入的 `dicts/` `code_dicts/` `codes/`、自制 `schemes/` `themes/`），
+本机根下是 `clipboard/`（剪贴板历史库与同步数据）、`downloads/`（`dicts/` `glossaries/` `models/`，设置程序按这个相对位置装）与 `cache/`（词库列表缓存、`update.json`）；
 本机根在 Windows 是 `%LOCALAPPDATA%\Qingjian`（`dirs::user_dirs`），mac 与 Linux 就是数据根。`prepare` 建分类目录并把旧版本平铺在根下的文件搬进去
 （`migrate.rs`：`user*.tsv` 进 `learning/`，旧 `dicts/` 按词库列表缓存里的 id 拆成下载的与导入的，目标已有同名的不覆盖，跨盘先复制到临时名再改名），
 输入法与设置程序启动时各调一次。安卓还是平铺在应用私有目录里（core 不依赖本 crate）。
@@ -509,6 +534,8 @@ Windows Server 自绘候选窗（GDI）按 `Frame.columns` / `column_ems` 画矩
 界面文案：每个有界面文字的 crate（设置程序、core、platform）各有 `locales/<语言>.toml`，在自己的 `i18n.rs` 里用 `catalog!` 声明、编译时嵌入，
 代码里写 `tr("节.键")` / `tr_args("节.键", &[("名", &值)])`。简体中文是源语言，所有键都要有；英文是回退链的一环，也要全；其余语言缺的键退到英文再退到中文。
 每个 crate 的 `i18n.rs` 有一条测试核对各语言没有废键、占位参数与源语言一致、英文不缺键。
+改文案或审译文时用 `tools/i18n/review.py` 出一张多语言对照网页（一个键一行、每种语言一列；缺省列工作区比 HEAD 改过的键，`--all` 列全部并标出未译的）。
+繁体中文用台湾用语（視窗、檔案、設定、匯入、預設…；量詞與地名寫「台」不寫「臺」，同系統介面），示例里输入法打出来的简体字照原样留着。
 
 界面语言是进程级的：`Config::load` 读到 `[general] ui_language` 就 `set_locale`（`GeneralConfig::ui_locale`）。没写时是简体中文：不少中文用户的系统首选语言是英文，跟随系统会让他们一升级就看到英文；写 `system` 才跟随系统（`sys-locale`，中文按简繁归成 `zh-Hans` / `zh-Hant`）。
 比对中文文案的测试先 `pin_locale("zh-Hans")`：测试并行跑，固定之后读配置处的 `set_locale` 不再改它。
@@ -520,6 +547,7 @@ Windows Server 自绘候选窗（GDI）按 `Frame.columns` / `column_ems` 画矩
 检查更新（设计见 `docs/design/update.md`）：`index/` 是索引的类型、下载（`fetch.rs`，复用 workspace 的 reqwest + 单线程 tokio，20 秒超时、2 MB 上限）与验签
 （`signature.rs`，`PUBLIC_KEYS` 列表，`verify_strict`）；`checker/` 是调度（`Checker::poll` 由壳的每秒定时器调，到点起一次性线程）、落盘状态 `UpdateState`（`update.json`，先写临时文件再改名）
 与查到的结果 `Available`。`Version` 自己实现语义化版本比较，不引 semver。`[update]` 配置与 `UpdateChannel` 在 `qingjian-platform`。
+自动检查缺省关：`[update] check` 关着时 `Checker::poll` 一进来就早退，只有壳里点「立即检查」才联网；查到后的提示只看渠道与版本、不看这个开关，手动查的新版照样提示（开关只管每天自动查那一次）。
 `examples/check.rs` 手动走一遍；`tools/release-sign` 是发版侧的 keygen / sign / verify。
 
 ## apps/cli
@@ -670,6 +698,8 @@ TSF 原有数字 / OEM 标点 / 空格键码按当前布局用 `ToUnicodeEx` 解
 时把结果缓进 `pending_digit`，`OnKeyDown` 再应用。拼音显示位置（`[general] preedit`）在 Windows 上分两处落地：
 Server 把它读进 `RouterConfig.preedit` 并随 `Frame.preedit_mode` 下发给 DLL，DLL（`com/service/key_sink.rs`）按
 `inline()` 决定要不要放行内拼音，Server（`ui/candidates/render_data.rs::window_preedit`）按 `in_window()` 决定候选窗口顶部画不画拼音行；`window` 模式没有组句范围，光标矩形改从 `com/edit/anchor.rs::caret_rect`（当前选区）量。
+系统界面宿主（开始屏幕 / 任务栏搜索 / 商店应用）里的候选窗：`tsf/src/com/candidates/` 在 DLL 进程内建分层窗，owner 是宿主窗口（同进程，z-band 跟着宿主走）；`compose::report_caret` 先用 `immersive_host(host)` 判宿主进程（AppContainer SID 或 `startmenuexperiencehost.exe` / `searchhost.exe` 等白名单，按 hwnd 缓存），是就不发 `PositionCandidates`，改交 `Shared::show_remote_candidates`。画法是自己一套轻量 GDI（`com/candidates/paint/`：`view.rs` 把协议帧换成展示数据，`draw/` 量尺寸、落笔并记下命中区（矩阵在 `matrix.rs`，量字落笔等小工具在 `gdi.rs`），`canvas.rs` 铺底、补 alpha 后 `UpdateLayeredWindow`），不依赖 `qingjian-render`：DLL 被加载进每个应用进程，多链一个渲染库体积翻倍；TSF 进程里读不到用户主题目录，皮肤本来就画不出来，所以只用系统字族与内置浅深配色，字号 / 字重 / 倒排仍按 `InputSettings`。窗口 `WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`、不加 TOPMOST。命中区在落笔时记下（候选整行 + 每条译词，译词优先），经 `CandidateHit` 报回 Server（`handle_candidate_mouse`），滚轮照旧翻页。轮询送来的新帧调 `refresh_remote` 原地重画。符号面板 / 右键菜单 / 键位提示仍由 Server 画，系统界面里可能被压住。
+
 自己画候选的应用（全屏游戏，TSF 的 UI-less）：DLL 把按键、轮询、点击上屏回的每一帧交给 `com/candidate_list`，组句开始时经 `ITfUIElementMgr::BeginUIElement`
 起一个 `ITfCandidateListUIElement`，帧变了才 `UpdateUIElement`，组句结束 / 断线 / 停用时 `EndUIElement`。应用回 `bShow = FALSE` 时
 `composition::report_caret` 不报光标位置，Server 没有 `last_rect` 就不画候选窗（不能改发 `HideCandidates`：它会顺带取消云联想）。
@@ -836,7 +866,7 @@ Windows Server 受控退出使用 ExitCode 返回以刷新既有 tracing 队列�
 - 粘贴：写剪贴板 → 等 80 ms 面板藏好 → 切回呼出前的前台窗口 → 等 40 ms → 模拟 Ctrl+V。目标窗口是管理员权限时模拟按键会被系统拦下，内容留在剪贴板上。
 - 代码卡片一行是一个 `Visual::RichText`，分片段上色、照常折行，不要拆成横排的多个节点（折不了行）。
 - 进程启动后第一次打开面板约 0.7 秒：第一次开输入法（`set_ime_allowed`）要阻塞约 500 ms 等文字服务加载，启动时藏着窗口预先开没有用。所以面板的输入法开了就不再关（秘密输入除外），之后打开约 0.26 秒；整窗重画只要约 37 ms（2880 宽），不是瓶颈。
-- 外观用 bamboo-slip 的 Fluent 预设（`WidgetColors::fluent`、`WidgetTheme::fluent`）与系统强调色（`Accent::system`）；Windows 11 22H2 起且没关透明效果时开亚克力（`WindowOptions::acrylic`，走 winit 的接口，不要自己延伸窗口框架：系统会把标题栏按钮画进内容区）。类型色、代码高亮色留在 `palette.rs`。
+- 外观用 bamboo-slip 的 Fluent 预设（`WidgetColors::fluent`、`WidgetTheme::fluent`）与系统强调色（`Accent::system`）；Windows 11 22H2 起且没关透明效果时开亚克力（`WindowOptions::backdrop` 给 `Backdrop::Transient`，走 winit 的接口，不要自己延伸窗口框架：系统会把标题栏按钮画进内容区）。类型色、代码高亮色留在 `palette.rs`。
 - 配置在输入法的 `config.toml`：`[clipboard] enabled`、`edge` 与 `[shortcut] clipboard`。剪贴板进程不依赖 `qingjian-platform`（`ClipSettings` 自己读这几个键），两边写法要一起改。监听线程每秒看一次文件修改时间，快捷键与方向不用重启。
 - 托盘（`system/tray.rs`，原生菜单）：打开面板、暂停记录、设置（同目录有设置程序才有）、开机启动（只有单独运行时有，写 HKCU Run；由输入法拉起时归输入法）、退出。由输入法拉起时退出等于关掉总开关。纯消息窗口弹不了菜单，托盘单独一个不显示的窗口。
 - 同时有文件列表和位图（有的程序复制图片时给一个临时文件加几种图片格式）按图片记，文件列表也留着；粘贴时写回图片，文件还在才加文件列表。图太大退回只记路径。去重只看图片内容，同一张图每次的临时路径不同。
@@ -853,6 +883,7 @@ Windows Server 受控退出使用 ExitCode 返回以刷新既有 tracing 队列�
 - 发现：桌面端 mdns-sd；Android 11 起应用读不到网卡状态标志，mdns-sd 会跳过所有网卡，所以走 `NsdDiscovery.kt`（服务类型与 TXT 键两边要一致）。有的路由器不转发组播和广播（2026-11 真机：只有单播能到），所以设备页开着时还逐个连同一 /24 的首选端口 53319（`service/scan.rs`），有设备连不上时也隔 5 分钟扫一次找新地址；端口被占用的设备扫不到，只能手填。
 - 地址：一台电脑常同时报好几张网卡的地址（虚拟机网卡的 169.254、Clash 这类代理 TUN 的 198.18），每次 mDNS / NSD 通告只带其中一部分。`Nearby` 攒下最多 4 个，按 `discovery::reach_rank` 排（私有地址最先、回环最后，同档新的在前）；同步时先试名单里上次连通的地址，再挨个试这几个，都连不上才发 `SendFailed`；名单里的地址只在真连通后才更新，发现到的地址不直接写进去。
 - 连接状态只看实际连接结果（`Link`），不看 mDNS：组播被拦时同步照样通。后台 2 分钟对账一次，设备页开着 10 秒一次。
+- 进来的连接同时最多 64 条（`service/mod.rs` 的 `MAX_CONNECTIONS`）：原子计数加 RAII guard，满了先拒（睡一拍再收，不在拒绝分支空转），连接处理完 guard 一丢名额自动腾出。监听端口对外网可达，这是兜住连接洪泛把线程和内存吃光。
 - 存储：Windows 的 `StoreReplica` 和面板各开一个连接，收到非 PNG 图片要留原始字节（`sync_original`），转过的 PNG 算不回原 id。Android 的 `HistoryReplica` 把 id、毫秒和删除状态记在 `clipboard-sync-state.json`，历史文件只有秒；面板和监听直接改历史，所以每次对账。
 - 霓虹灯：Windows 是每台显示器四条贴边的分层窗口（`system/neon/`，`--neon ok|fail` 可单独看效果），Android 是键盘内的 `NeonEdgeView`，要加在 `InputPanel` 的布局里：在输入法视图外再包一层，键盘会贴到屏幕顶上。节奏和颜色两边要一起改。
 - 真机对测用 `cargo run -p qingjian-clipboard-sync --example peer`，内容只在内存，不碰系统剪贴板。

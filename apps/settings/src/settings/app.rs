@@ -4,17 +4,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bamboo_slip::taffy::NodeId;
-use bamboo_slip::{App, FamilyList, FamilyTable, Key, RenderError, TextPainter, Ui, Waker};
+use bamboo_slip::{App, FamilyList, FamilyTable, Key, Look, RenderError, TextPainter, Ui, Waker};
 
 use super::{SIZES, Settings};
 
 use crate::i18n::tr;
 use crate::jobs::dict_index::is_safe_link;
-use crate::jobs::download::{Item, Pack};
+use crate::jobs::download::Item;
 use crate::library::{self, Library};
 use crate::message::{FieldId, Message, Popup, SizeKind};
-use crate::page_id::PageId;
-use crate::stats::Stats;
 use crate::system::action::{self, Action};
 use crate::system::fonts;
 use crate::view;
@@ -51,26 +49,28 @@ impl App for Settings {
         ) {
             self.notice = None;
         }
+        // 几选一的下拉菜单点了一项发的是那一项自己的消息，这里统一收起
+        if matches!(self.menu, Some(Popup::Choice(_))) && !matches!(message, Message::OpenMenu(_)) {
+            self.menu = None;
+        }
         match message {
             Message::Page(page) => {
-                // 输入框在别的页上会直接消失、收不到失焦，这里补存
-                for id in FieldId::ALL {
-                    self.commit(id);
+                if page != self.page {
+                    self.back.push(self.page);
+                    self.forward.clear();
                 }
-                self.page = page;
-                self.recording = None;
-                self.close_phrase();
-                if page == PageId::Dictionaries {
-                    self.library = Library::scan();
+                self.open_page(page);
+            }
+            Message::Back => {
+                if let Some(page) = self.back.pop() {
+                    self.forward.push(self.page);
+                    self.open_page(page);
                 }
-                if page == PageId::Input {
-                    self.library.rescan_schemes();
-                }
-                if page == PageId::Stats {
-                    self.stats = Some(Stats::load(&self.config.general));
-                }
-                if page == PageId::Vocabulary {
-                    self.open_vocabulary();
+            }
+            Message::Forward => {
+                if let Some(page) = self.forward.pop() {
+                    self.back.push(self.page);
+                    self.open_page(page);
                 }
             }
             Message::SystemCtrlSpace(on) => self.set_ctrl_space(on),
@@ -129,12 +129,16 @@ impl App for Settings {
                 }
             }
             Message::Remove(kind, stem) => {
+                self.menu = None;
                 if let Err(error) = library::remove(kind, &stem) {
                     self.notice = Some((kind.slot(), error));
                 }
                 self.library = Library::scan();
             }
-            Message::ExportDict(stem) => self.export_dict(&stem),
+            Message::ExportDict(stem) => {
+                self.menu = None;
+                self.export_dict(&stem);
+            }
             Message::ModeKey(key, letter) => {
                 let mode = self.config.shortcut.mode.sanitized();
                 let (current, other, other_key) = if key == "expression" {
@@ -182,9 +186,10 @@ impl App for Settings {
                     ));
                 }
             }
-            Message::DownloadModel(model) => {
-                let started = match Pack::of(model) {
-                    Some(pack) => self.download.start(pack.target(), self.waker.clone()),
+            Message::DownloadModel(id) => {
+                let target = self.model_index.entry(&id).and_then(|entry| entry.target());
+                let started = match target {
+                    Some(target) => self.download.start(target, self.waker.clone()),
                     None => Err(tr("download.not_needed").to_owned()),
                 };
                 if let Err(error) = started {
@@ -224,16 +229,19 @@ impl App for Settings {
                 }
             }
             Message::CancelDownload(item) => self.download.cancel(&item),
-            Message::UseModel(model) => self.use_model(model),
-            Message::RemoveModel(model) => {
-                if remove_armed != Some(model) {
-                    self.remove_armed = Some(model);
-                } else if let Some(pack) = Pack::of(model) {
+            Message::UseModel(id) => {
+                let entry = id.and_then(|id| self.model_index.entry(&id));
+                self.use_model(entry.as_ref());
+            }
+            Message::RemoveModel(id) => {
+                if remove_armed.as_ref() != Some(&id) {
+                    self.remove_armed = Some(id);
+                } else if let Some(entry) = self.model_index.entry(&id) {
                     // 先关掉再删，输入法不会去读删了一半的目录
-                    if self.config.model.name == model {
+                    if self.model_on(&entry) {
                         self.use_model(None);
                     }
-                    if let Err(error) = pack.remove() {
+                    if let Err(error) = entry.remove() {
                         self.notice = Some(("download", error));
                     }
                 }
@@ -299,6 +307,13 @@ impl App for Settings {
             }
             Message::ExcludeClipboardApp => self.exclude_clipboard_app(),
             Message::ToggleSources => self.sources_open = !self.sources_open,
+            Message::Expand(key) => {
+                if let Some(at) = self.expanded.iter().position(|open| *open == key) {
+                    self.expanded.remove(at);
+                } else {
+                    self.expanded.push(key);
+                }
+            }
             Message::StatsCloud(cloud) => self.stats_cloud = cloud,
             Message::Search(edit) => {
                 self.search.edit.apply(&edit);
@@ -309,11 +324,12 @@ impl App for Settings {
                 }
                 self.search.refresh();
             }
-            Message::SearchFirst => {
+            Message::SearchCommit => {
                 if !self.search.hits.is_empty() {
-                    return self.update(Message::Jump(0));
+                    return self.update(Message::Jump(self.search.hot.unwrap_or(0)));
                 }
             }
+            Message::SearchStep(down) => self.search.step(down),
             Message::ClearSearch => self.search.clear(),
             Message::OpenDoc(url) => {
                 if let Err(error) = action::open(&url) {
@@ -322,8 +338,18 @@ impl App for Settings {
             }
             Message::Jump(index) => {
                 if let Some(hit) = self.search.hits.get(index).cloned() {
+                    // 收在展开卡片里的一项先把卡片打开，跳过去才看得见
+                    if let Some(region) = hit.region
+                        && !self.expanded.contains(&region)
+                    {
+                        self.expanded.push(region);
+                    }
                     self.update(Message::Page(hit.page));
                     self.spotlight(hit.key);
+                    // Windows 的结果是搜索框下的浮层，跳过去就收起；侧栏里的结果留着接着点
+                    if view::look::current() == Look::Fluent {
+                        self.search.clear();
+                    }
                 }
             }
             Message::Quit => return false,
@@ -341,10 +367,11 @@ impl App for Settings {
         text.use_families(&Arc::new(table));
     }
 
-    /// 窗口起来、拿到叫醒的句柄时取一次词库清单：进「词库」页时多半已经取好了。
+    /// 窗口起来、拿到叫醒的句柄时取一次词库与模型清单：进「词库」「实验功能」页时多半已经取好了。
     /// 有上次缓存的清单就先按它补下升级前开着的词库。
     fn set_waker(&mut self, waker: Waker) {
         self.dict_index.start(Some(waker.clone()));
+        self.model_index.start(Some(waker.clone()));
         self.waker = Some(waker);
         self.restore_next();
     }
@@ -363,8 +390,9 @@ impl App for Settings {
         changed |= self.download.stage().is_some();
         match self.download.finished() {
             // 下好了直接用上它：用户点下载就是想用
-            Some(Item::Model(model)) => {
-                self.use_model(Some(model));
+            Some(Item::Model(id)) => {
+                let entry = self.model_index.entry(&id);
+                self.use_model(entry.as_ref());
                 self.restore_next();
             }
             // 下好的词库和导入的一样缺省开着，重扫清单显示出来
@@ -379,6 +407,7 @@ impl App for Settings {
             changed = true;
             self.restore_next();
         }
+        changed |= self.model_index.take_finished();
         if let Some(text) = self.update.finish(&self.config.update) {
             self.notice = Some(("update", text));
             changed = true;

@@ -59,21 +59,28 @@ const MAX_CONNECTIONS: usize = 64;
 static CONN_ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
 /// 占一个连接名额：满员返回 `None`（调用方直接丢掉这条连接），成功返回 guard，丢掉 guard 时自动腾位。
-pub(super) fn admit() -> Option<ConnectionGuard> {
-    let previous = CONN_ACTIVE.fetch_update(
+pub(super) fn admit() -> Option<ConnectionGuard<'static>> {
+    admit_with(&CONN_ACTIVE, MAX_CONNECTIONS)
+}
+
+/// 按 `active` 计数、满 `limit` 就占一个名额；测试用它跑自己那套计数，不挤占进程里真的在处理的连接。
+fn admit_with(active: &AtomicUsize, limit: usize) -> Option<ConnectionGuard<'_>> {
+    let previous = active.fetch_update(
         Ordering::Relaxed,
         Ordering::Relaxed,
-        |active| (active < MAX_CONNECTIONS).then_some(active + 1),
+        |count| (count < limit).then_some(count + 1),
     );
-    previous.ok().map(|_| ConnectionGuard)
+    previous.ok().map(|_| ConnectionGuard { active })
 }
 
 /// 进来的一条连接：活着就占一个名额，drop 时腾出来。名额只在这里减，跟 [`admit`] 一对一，不会减过头。
-pub(super) struct ConnectionGuard;
+pub(super) struct ConnectionGuard<'a> {
+    active: &'a AtomicUsize,
+}
 
-impl Drop for ConnectionGuard {
+impl Drop for ConnectionGuard<'_> {
     fn drop(&mut self) {
-        CONN_ACTIVE.fetch_sub(1, Ordering::Relaxed);
+        self.active.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
