@@ -21,6 +21,8 @@ section_motion = "Movimiento"
 reverse_above = "En vertical sobre el cursor, ordenar hacia arriba con el 1 junto a la línea de entrada"
 grid_page_keys = "Con disposición horizontal, las teclas de página también despliegan varias filas"
 candidate_weight_info = "400 normal, 700 negrita; sigue al tema hasta que lo cambies"
+diff_highlight = "Resaltar caracteres distintos"
+diff_highlight_info = "Colorea en candidatos largos (4 o más caracteres) los caracteres que difieren del primero"
 
 [page]
 input = "Entrada"
@@ -397,6 +399,8 @@ enter_translation_info = "Intro confirma la traducción del candidato resaltado 
 single_chars_info = "Mientras compones, pulsa el atajo para ver solo caracteres sueltos; púlsalo otra vez para volver"
 next_word = "Atajo de palabra a palabra"
 next_word_info = "Mientras compones, pulsa el atajo para fijar la primera palabra y elegir la siguiente; Retroceso lo deshace"
+syllable_jump = "Saltar a sílaba por inicial"
+syllable_jump_info = "Mientras compones, pulsa {ctrl} más una letra para saltar delante de una sílaba que coincida; los atajos configurados tienen prioridad y las teclas sin coincidencia pasan a la app"
 ctrl_key = "Ctrl"
 enter_translation = "Intro prefiere la traducción"
 
@@ -722,6 +726,7 @@ clipboard_cleared = "Historial del portapapeles vaciado"
 [library]
 export_title = "Exportar diccionario"
 tsv_filter = "Diccionario TSV"
+exporting = "Exportando…"
 exported = "{n} entradas exportadas a {path}"
 export_failed = "No se pudo exportar: {error}"
 gone = "El archivo ya no está"

@@ -21,6 +21,8 @@ section_motion = "Chuyển động"
 reverse_above = "Khi dọc và ở trên con trỏ thì xếp ngược lên, số 1 sát dòng nhập"
 grid_page_keys = "Khi xếp ngang, phím lật trang cũng mở rộng thành nhiều hàng"
 candidate_weight_info = "400 thường, 700 đậm; theo chủ đề cho tới khi bạn đổi"
+diff_highlight = "Tô màu chữ khác biệt"
+diff_highlight_info = "Đổi màu các chữ khác với gợi ý đầu tiên trong gợi ý dài (từ 4 chữ trở lên)"
 
 [page]
 input = "Nhập liệu"
@@ -397,6 +399,8 @@ enter_translation_info = "Enter đưa lên bản dịch của gợi ý đang ch�
 single_chars_info = "Khi soạn, nhấn phím tắt để chỉ liệt kê chữ đơn; nhấn lần nữa để trở lại"
 next_word = "Phím tắt nhảy theo từ"
 next_word_info = "Khi soạn, nhấn phím tắt để chốt từ đầu tiên rồi chọn từ tiếp theo; Backspace để hoàn tác"
+syllable_jump = "Nhảy đến âm tiết theo chữ cái đầu"
+syllable_jump_info = "Khi soạn, nhấn {ctrl} cùng chữ cái để nhảy tới trước âm tiết khớp; phím tắt đã đặt được ưu tiên và phím không khớp sẽ trả về ứng dụng"
 ctrl_key = "Ctrl"
 enter_translation = "Enter ưu tiên bản dịch"
 
@@ -722,6 +726,7 @@ clipboard_cleared = "Đã xóa sạch lịch sử bảng nhớ tạm"
 [library]
 export_title = "Xuất từ điển"
 tsv_filter = "Từ điển TSV"
+exporting = "Đang xuất…"
 exported = "Đã xuất {n} mục vào {path}"
 export_failed = "Xuất thất bại: {error}"
 gone = "Tệp không còn nữa"

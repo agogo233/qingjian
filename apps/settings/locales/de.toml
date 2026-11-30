@@ -21,6 +21,8 @@ section_motion = "Bewegung"
 reverse_above = "Vertikal über dem Cursor nach oben auflisten, 1 direkt an der Eingabezeile"
 grid_page_keys = "Bei horizontaler Anordnung erweitern auch die Blättertasten auf mehrere Zeilen"
 candidate_weight_info = "400 normal, 700 fett; folgt dem Design, bis du es änderst"
+diff_highlight = "Abweichende Zeichen hervorheben"
+diff_highlight_info = "Hebt in längeren Kandidaten (ab 4 Zeichen) Zeichen farblich hervor, die vom ersten abweichen"
 
 [page]
 input = "Eingabe"
@@ -397,6 +399,8 @@ enter_translation_info = "Die Eingabetaste übernimmt die Übersetzung des marki
 single_chars_info = "Beim Eingeben mit dem Kurzbefehl nur Einzelzeichen auflisten; erneut drücken stellt zurück"
 next_word = "Kurzbefehl für Wort für Wort"
 next_word_info = "Beim Eingeben mit dem Kurzbefehl das erste Wort festlegen und das nächste wählen; Rücktaste macht es rückgängig"
+syllable_jump = "Per Anfangsbuchstaben zur Silbe springen"
+syllable_jump_info = "Beim Eingeben mit {ctrl} plus Buchstabe vor eine passende Silbe springen; eingerichtete Kurzbefehle haben Vorrang, nicht passende Tasten gehen an die App"
 ctrl_key = "Strg"
 enter_translation = "Eingabetaste bevorzugt Übersetzung"
 
@@ -722,6 +726,7 @@ clipboard_cleared = "Verlauf der Zwischenablage geleert"
 [library]
 export_title = "Wörterbuch exportieren"
 tsv_filter = "TSV-Wörterbuch"
+exporting = "Wird exportiert …"
 exported = "{n} Einträge nach {path} exportiert"
 export_failed = "Export fehlgeschlagen: {error}"
 gone = "Die Datei ist nicht mehr da"
