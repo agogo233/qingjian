@@ -4,7 +4,8 @@ use std::time::Instant;
 
 use converting::trim_sentence_alternates;
 
-use crate::engine::{Learner, is_raw};
+use crate::engine::Learner;
+use crate::engine::keys::is_raw;
 use crate::ranking::{self, Scored};
 use crate::{Candidate, CandidateKind, Engine, ParseError};
 
@@ -69,14 +70,16 @@ impl Engine {
                     .any(|word| item.text.contains(word.as_str()))
             });
         }
-        self.apply_demotions(&mut query.candidates.items);
         // 辅码态只出命中码的词：自定义短语没有码，不出
         if self.aux_filter().is_none() {
             self.insert_custom_phrases(&mut query.candidates.items);
         }
+        self.order_by_context(&mut query.candidates.items);
         self.rerank_choices(&mut query.candidates.items);
         self.lift_contact(&mut query.candidates.items);
         trim_sentence_alternates(&mut query.candidates.items);
+        // 降权放在重排、提联系人与整句截断之后：挪动格数与用户看到的候选顺序一致，不会被知意拉回首位
+        self.apply_demotions(&mut query.candidates.items);
         if self.composition.single_chars() {
             ranking::keep_only_single_chars(&mut query.candidates.items);
         }
@@ -121,6 +124,12 @@ impl Engine {
                 .take(QuerySnapshot::MAX_CANDIDATES)
                 .map(|c| c.text.clone())
                 .collect(),
+            lead_sentence: query
+                .candidates
+                .items
+                .iter()
+                .find(|c| matches!(c.kind, CandidateKind::Sentence | CandidateKind::Generated))
+                .map(|c| c.text.clone()),
             rescored: self.last_rescored.get(),
             choice: self.last_choice.get(),
         });

@@ -56,6 +56,8 @@ impl Host {
             .set_aux_weighting(config.general.aux_code_weighting);
         self.engine.set_show_tones(config.general.show_tones);
         self.engine
+            .set_u_mode_stroke_hint(config.general.u_mode_stroke_hint);
+        self.engine
             .set_calendar_shortcuts_first(config.general.calendar_shortcuts_first);
         self.aux_code_show = config.general.aux_code_show;
         if force || self.applied_aux_code.as_ref() != Some(&config.aux_code) {
@@ -78,11 +80,13 @@ impl Host {
         self.translation_keys = config.shortcut.translation_keys();
         self.translate_keys = config.shortcut.translate_selection;
         // 中英切换键：macOS 只认单击 Shift（勾上后 Caps Lock 退化成只管大小写），其余勾选项不用但要说一声。
-        // 关掉英文模式时 Shift 与 Caps Lock 两条路都不切
-        self.mode_switch
-            .set_enabled(config.general.english_mode && config.shortcut.switch_mode.shift);
-        self.mode_switch
-            .set_english_off(!config.general.english_mode);
+        // 关掉英文模式时 Shift 与 Caps Lock 两条路都不切；默认英文与按应用记忆只在勾了单击 Shift 时生效
+        self.mode_switch.apply_policy(
+            config.general.english_mode && config.shortcut.switch_mode.shift,
+            !config.general.english_mode,
+            config.general.default_english,
+            config.general.remember_mode_per_app,
+        );
         self.mode_switch.set_third_enabled(
             config.general.double_shift_input == qingjian_platform::ThirdInputMethod::Vietnamese,
         );
@@ -181,9 +185,8 @@ impl Host {
                 self.load_local_model(&config.model);
             }
         }
-        self.engine
-            .set_choice_tier(config.model.zhiyi_tier.choice_tier());
         self.applied_model = Some(config.model.clone());
+        self.refresh_choice_tier();
         let cloud_active = self.engine.prediction_enabled();
         self.indicator.set_enabled(config.general.menubar_indicator);
         self.indicator.set_cloud(cloud_active);

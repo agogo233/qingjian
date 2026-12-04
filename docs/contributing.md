@@ -40,6 +40,7 @@
 - **界面文字不写死在代码里**：写进所在 crate 的 `locales/`（简体中文与英文两份必填，其余语言可以先空着），代码里用 `tr("节.键")`，见 [notes/crate-notes.md](notes/crate-notes.md) 的 bamboo-slip-i18n 一节。日志与 `#[error]` 不进文案表。
 - **新写的日志用英文**（消息正文与字段值）；改到哪个函数，就把同一个函数里的中文日志顺手改成英文，没碰到的文件不专门清扫。日志是给开发者排查用的：
   字段名、`#[error]` 与系统给的值（进程名、bundle identifier、系统错误信息）本来就是英文，一行里不中英混着读；排查时人或 AI 按 `commit`、`backspace` 这类英文关键词就能搜到，不用先猜当初写的是哪个中文词；日文、韩文、英文用户报问题也会附日志，自己得看得懂。
+  `info!` 保持精简，只记排查线上问题用得上的关键字段（如模型 `name`、`version`、`load_ms`）；词表规模、n-gram 条数等内部统计放 `debug!`。
 - 新文件都要有 `//!` 文件头；结构体 / 枚举字段之间空一行，字段名说不清的加 `///`（`r` / `g` / `b`、`width` 这类不用，`a`「255 为不透明」这类要）。
 - 注释只写维护时用得上的：文件头一两句说它是什么、怎么用；代码里只解释读代码看不出来的约束与原因（平台怪癖、协议约定、踩过的坑），一两句说完。
   不写复述代码的教学性注释，不写改动经过、调试过程这类日志型注释；较长的设计理由写进 `docs/`，注释里留一句指过去。
@@ -96,7 +97,7 @@
 - 依赖门禁分两处，同一份豁免清单：`cargo deny check` 在 `core` job 里当**合并门禁**（每个 PR 查许可证 / 来源 / 重复版本 / RustSec 漏洞 / yanked），
   `audit.yml` 的 `audit-check` 每周一次定时查漏洞并开 issue（没人提 PR 时也能发现新披露的）。两处的 `RUSTSEC-*` 清单由 CI 机械校验必须一致。
 - 发版：推 `<平台>-v<版本>` 标签触发 `release.yml`，门禁是版本号 = 标签且不带 -dev、标签在 main 上、产品数据按 SHA256SUMS 校验。
-- CHANGELOG 手写、发版时由维护者统一改（PR 不动它）。流程与 Secrets 见 [notes/release.md](notes/release.md)。
+- CHANGELOG 手写、发版时由维护者统一改（PR 不动它）；`CHANGELOG.md` 只留未发布与最近一版，往期在 `docs/changelog/`。流程、写法与 Secrets 见 [notes/release.md](notes/release.md)。
 
 ## 外部 PR
 

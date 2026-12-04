@@ -36,7 +36,8 @@ fn english_candidate_limits_are_sanitized() {
 #[test]
 fn page_size_and_keys_are_sanitized() {
     let mut general = GeneralConfig::default();
-    assert_eq!(general.page_size(), 9);
+    // 缺省 9（`DEFAULT_PAGE_SIZE`）：上限 10 是给愿意自己去设置里调的人
+    assert_eq!(general.page_size(), DEFAULT_PAGE_SIZE);
     assert_eq!(general.page_keys(), ('[', ']'));
     general.page_size = 0;
     general.page_keys = ",.".to_owned();
@@ -44,10 +45,17 @@ fn page_size_and_keys_are_sanitized() {
     assert_eq!(general.page_keys(), (',', '.'));
     general.page_size = 42;
     general.page_keys = "ab".to_owned();
-    assert_eq!(general.page_size(), 9);
+    assert_eq!(general.page_size(), MAX_PAGE_SIZE);
     assert_eq!(general.page_keys(), ('[', ']'));
     general.page_keys = ",,".to_owned();
     assert_eq!(general.page_keys(), ('[', ']'));
+}
+
+/// 角标与数字键一致：第 1–9 格写 1–9，第 10 格写 `0`。
+#[test]
+fn tenth_slot_is_labelled_zero() {
+    let labels: Vec<String> = (0..MAX_PAGE_SIZE).map(slot_label).collect();
+    assert_eq!(labels, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
 }
 
 /// 组句中标点先上屏候选缺省关（`[general] punct_commits`），保持标点进英文直输段的老行为。

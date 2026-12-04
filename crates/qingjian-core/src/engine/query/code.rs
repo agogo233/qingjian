@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-use crate::engine::{Learner, MAX_CANDIDATES, choice_key};
+use crate::engine::keys::choice_key;
+use crate::engine::{Learner, MAX_CANDIDATES};
 use crate::ranking::Scored;
 use crate::{
     Candidate, CandidateKind, CandidateList, Engine, ParseError, Query, Timings, ranking, sentence,
@@ -39,7 +40,7 @@ impl Engine {
     pub(super) fn query_code(&self, keys: &str, rest: String, start: Instant) -> Query {
         let (mut query, exact) = self.query_code_counted(keys, rest, start);
         let items = &mut query.candidates.items;
-        let shortcuts = shortcut::candidates(keys, '\0', &jiff::Zoned::now());
+        let shortcuts = shortcut::candidates(keys, '\0', &jiff::ZonedDateTime::now());
         let position = exact.min(items.len());
         items.splice(position..position, shortcuts);
         self.insert_emoji(items);
@@ -93,7 +94,12 @@ impl Engine {
                 self.personal(),
                 self.chain.context(),
                 item.hit.text,
-                sentence::fallback_log_prob(item.hit.frequency, item.hit.secondary, log_total),
+                sentence::fallback_log_prob(
+                    item.hit.text,
+                    item.hit.frequency,
+                    item.hit.secondary,
+                    log_total,
+                ),
             );
             (choice, log_prob)
         });

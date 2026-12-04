@@ -37,7 +37,7 @@ impl MutedLearner {
     }
 
     /// 两个开关任一生效就不写。
-    fn muted(&self) -> bool {
+    pub(in crate::engine) fn muted(&self) -> bool {
         self.private || self.disabled
     }
 
@@ -172,6 +172,10 @@ impl Learner for MutedLearner {
 
     fn forget_english(&mut self, word: &str) -> bool {
         self.inner.forget_english(word)
+    }
+
+    fn forget_pair(&mut self, previous: &str, word: &str) -> bool {
+        self.inner.forget_pair(previous, word)
     }
 
     // 降权与删词一样是用户明确要求的管理操作，私密中照做

@@ -1,7 +1,7 @@
 [package]
 name = "qingjian-macos"
 description = "macOS 输入法：Input Method Kit 外壳、候选窗口、菜单与偏好设置"
-version = "0.3.6-dev"
+version = "0.4.1-dev"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ repository.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
 objc2-app-kit.workspace = true
-objc2-foundation.workspace = true
+objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation"] }
 objc2-input-method-kit.workspace = true
 objc2-core-foundation.workspace = true
 objc2-core-text.workspace = true

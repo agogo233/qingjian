@@ -5,8 +5,9 @@ use super::commit::LastCommit;
 use super::input_log::{INPUT_LOG_VERSION, InputLogEntry, InputLogger, InputSource};
 use super::learning::Learner;
 use super::mode_keys::QUESTION_PREFIX;
-use super::{Engine, RECENT_COMMITS, is_raw, looks_like_english_word, segment_longest_prefix};
+use super::{Engine, RECENT_COMMITS};
 use crate::composition::Composition;
+use crate::engine::keys::{is_raw, looks_like_english_word, segment_longest_prefix};
 use crate::shortcut;
 use std::time::Instant;
 
@@ -213,7 +214,9 @@ impl Engine {
         // 中文模式下 Shift+字母（配置 `shift_letter = "compose"` 时才收）：按小写进缓冲区参与匹配
         // （`Cpan` 与 `cpan` 一样出 C盘），原样上屏（回车 / 无候选）时再还原大写。
         // 缺省关：壳把大写字母直接交给应用，根本进不到这里；英文模式与英文直输段（`no-Way`）始终保留原样。
+        // 十四键的码是大写字母，原样进缓冲区
         if self.shift_letter_compose
+            && !self.nine_key
             && c.is_ascii_uppercase()
             && !self.english_mode
             && !self.raw_mode()
@@ -597,7 +600,11 @@ impl Engine {
             // 缓存里还是「要纠」，清掉让下次重算
             *self.correction_cache.borrow_mut() = None;
         }
-        let raw = self.raw_preedit().text;
+        let raw = if self.nine_key && !self.english_mode {
+            self.nine_key_raw()
+        } else {
+            self.raw_preedit().text
+        };
         let held = self.take_held();
         if raw.is_empty() {
             // 壳在回车 / 失焦时不管有没有在组句都会来一趟：空的不记日志、不计统计

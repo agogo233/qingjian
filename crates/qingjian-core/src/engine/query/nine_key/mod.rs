@@ -22,7 +22,7 @@ use crate::sentence::MAX_WORD_SYLLABLES;
 impl Engine {
     /// 九宫格方案的候选。与形码一样是平行管线：拼写纠错、模糊音、英文尾段、表达式 / 问字都不走。
     pub(super) fn query_nine_key(&self, keys: &str, rest: String, start: Instant) -> Query {
-        let (lattice, tail) = nine_key::lattice(keys);
+        let (lattice, tail) = nine_key::lattice(keys, self.keypad);
         let best_shape = lattice.best_shape();
         let parse = start.elapsed();
 
@@ -60,6 +60,9 @@ impl Engine {
         };
         ranking::rank(&mut singles, single_limit, context);
         scored.append(&mut singles);
+        let first_covers_all = scored
+            .first()
+            .is_some_and(|item| item.hit.exact && item.coverage == lattice.end());
         let mut items: Vec<Candidate> = Vec::with_capacity(scored.len());
         for item in &scored {
             // 不同路径可能命中同一个词
@@ -74,7 +77,18 @@ impl Engine {
             }
         }
         if let Some(sentence) = self.nine_key_sentence(keys, &lattice, &items) {
-            items.insert(0, sentence);
+            // 与全拼整句插入同一规则（见 `Engine::chosen_word_beats_sentence`）
+            let word_first = first_covers_all
+                && items.first().is_some_and(|c| {
+                    let reading = c.syllables.concat();
+                    let chosen = self.learner.choice_weight(&reading, &c.text);
+                    let sentence_reading = sentence.syllables.concat();
+                    let sentence_choice = self
+                        .learner
+                        .choice_weight(&sentence_reading, &sentence.text);
+                    self.chosen_word_beats_sentence(c, chosen, sentence_choice)
+                });
+            items.insert(usize::from(word_first), sentence);
         }
         if let Some((at, candidate)) = self.nine_key_interjection(keys, best_shape.as_ref()) {
             items.retain(|c| c.text != candidate.text);
@@ -92,7 +106,7 @@ impl Engine {
         let rank = start.elapsed();
 
         let pinyin_choices =
-            display::pinyin_choices(keys, best_shape.as_ref(), &items, |spelling| {
+            display::pinyin_choices(keys, self.keypad, best_shape.as_ref(), &items, |spelling| {
                 self.nine_key_syllable_weight(spelling)
             });
         let typed_display = display::marked(&lattice, best_shape.as_ref(), items.first(), tail);
@@ -222,7 +236,7 @@ impl Engine {
     pub(in crate::engine) fn nine_key_rest(&self, rest: &str) -> String {
         // 拼音行在这段前面自己接 `'`；选定的音节后面自动接的那个不再算一次
         let keys = rest.trim_start_matches('\'');
-        let (lattice, tail) = nine_key::lattice(keys);
+        let (lattice, tail) = nine_key::lattice(keys, self.keypad);
         let Some(shape) = lattice.best_shape() else {
             return rest.to_owned();
         };

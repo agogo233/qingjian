@@ -107,7 +107,7 @@ impl Row {
             annotation.push((reading, Tone::Faint));
         }
         Self {
-            index: (position + 1).to_string(),
+            index: qingjian_platform::slot_label(position),
             text: if matches!(candidate.kind, qingjian_core::CandidateKind::Custom(_)) {
                 qingjian_core::CustomPhrase::preview(&candidate.text, 60)
             } else {

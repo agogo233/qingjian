@@ -1,22 +1,24 @@
 //! 「词库」页：随包领域词库（两列勾选），我的词库（导入的拼音与五笔词库、下载的词库：开关、移除、导入），从词库仓库下载的词库。基础词库一直启用，不列。
 //! 下载的词库装进用户词库目录，和导入的一样列在「我的词库」里开关、移除；下载的释义表装进用户目录 `glossaries/`，输入法换上就用。
-//! 可下载的清单在设置窗口打开时取（见 `jobs::dict_index`）。
+//! 可下载的清单在设置窗口打开时取（见 `qingjian_download::dicts`）。
 
 use std::time::SystemTime;
 
 use bamboo_slip::taffy::NodeId;
 use bamboo_slip::{
-    Button, DownloadRow, FieldValue, Link, Look, RenderError, Segmented, Ui, field_points, fields,
-    group, paragraph, section_title, toolbar,
+    Button, DownloadRow, FieldValue, Link, Look, RenderError, Segmented, SettingRow, TextField, Ui,
+    field_points, fields, group, paragraph, section_title, toolbar,
 };
 
 use qingjian_core::Language;
+use qingjian_download::dicts::{DictEntry, IndexState};
+use qingjian_download::{Item, Status};
 
 use crate::i18n::{tr, tr_args};
-use crate::jobs::dict_index::{DictEntry, IndexState, Shelf, Status};
-use crate::jobs::download::Item;
+use crate::jobs::dict_index::Shelf;
+use crate::jobs::download::describe;
 use crate::library::Kind;
-use crate::message::Message;
+use crate::message::{FieldId, Message};
 use crate::stats::language_name;
 use crate::view::Page;
 use crate::view::parts::download::{DownloadStatus, labels, megabytes};
@@ -79,6 +81,14 @@ pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
         tr("dictionaries.section_imported"),
     )?);
     out.push(group(ui, theme, &rows)?);
+
+    // 屏蔽词：导入的词库带进来一堆用不上的词时，把词挡掉（含它的整条都不出）
+    out.push(section_title(
+        ui,
+        theme,
+        tr("dictionaries.section_blocked"),
+    )?);
+    out.push(blocked(ui, page)?);
 
     if theme.look == Look::Plain {
         out.push(section_title(
@@ -156,9 +166,11 @@ fn status_text(index: &IndexState, none: bool, empty: &str) -> String {
         (Status::Loading | Status::Idle, None) => tr("dictionaries.list_loading").to_owned(),
         (Status::Failed(error), Some(time)) => tr_args(
             "dictionaries.list_stale",
-            &[("error", error), ("time", time)],
+            &[("error", &describe(error)), ("time", time)],
         ),
-        (Status::Failed(error), None) => tr_args("dictionaries.index_failed", &[("error", error)]),
+        (Status::Failed(error), None) => {
+            tr_args("dictionaries.index_failed", &[("error", &describe(error))])
+        }
         (Status::Fetched, _) if none => empty.to_owned(),
         (Status::Fetched | Status::Idle, Some(time)) => {
             tr_args("dictionaries.list_source", &[("time", time)])
@@ -256,7 +268,7 @@ fn fetched_time(at: SystemTime) -> String {
     jiff::Timestamp::try_from(at)
         .map(|stamp| {
             stamp
-                .to_zoned(jiff::tz::TimeZone::system())
+                .to_zoned_datetime(jiff::tz::TimeZone::system())
                 .strftime("%Y-%m-%d %H:%M")
                 .to_string()
         })
@@ -328,4 +340,46 @@ fn caption(ui: &mut Ui<Message>, page: &Page, entry: &DictEntry) -> Result<NodeI
     items.push((tr("dictionaries.size"), FieldValue::Text(&size)));
     items.push((tr("dictionaries.license"), FieldValue::Text(&license)));
     fields(ui, theme, &items)
+}
+
+/// 「屏蔽词」区：最上面一个输入框回车加进去，下面是已挡掉的词（新加的在前，右侧「移除」）。
+///
+/// 判定：候选文本里含有其中任何一个就整条不出 —— 挡 `优惠券` 也就挡掉了 `优惠券领取`。
+/// 自定义短语不受影响（那是用户自己写下的原文）。
+fn blocked(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError> {
+    let theme = &page.theme;
+    let mut rows = Vec::new();
+    // 输入框放在列表前面：词多了也不用翻到底才能加。用短语那套编辑字段（不存配置，提交时读文本清空）
+    if let Some(edit) = page.settings.fields.get(&FieldId::BlockedWord) {
+        let input = TextField::new(edit)
+            .placeholder(tr("dictionaries.blocked_placeholder"))
+            .build(
+                ui,
+                theme,
+                ("field", FieldId::BlockedWord),
+                |edit| Message::Edit(FieldId::BlockedWord, edit),
+                Some(Message::Commit(FieldId::BlockedWord)),
+                Some(Message::Cancel(FieldId::BlockedWord)),
+            )?;
+        rows.push(
+            SettingRow::new(tr("dictionaries.blocked_new"))
+                .info(tr("dictionaries.blocked_info"))
+                .control(input)
+                .build(ui, theme)?,
+        );
+    }
+    for word in page.settings.config.dictionaries.blocked.iter().rev() {
+        let remove = Button::new(tr("dictionaries.blocked_remove")).build(
+            ui,
+            theme,
+            ("unblock", word.as_str()),
+            Message::BlockWord(word.clone(), false),
+        )?;
+        rows.push(
+            SettingRow::new(word.as_str())
+                .control(remove)
+                .build(ui, theme)?,
+        );
+    }
+    group(ui, theme, &rows)
 }

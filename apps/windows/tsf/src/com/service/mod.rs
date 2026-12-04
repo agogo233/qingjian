@@ -114,7 +114,7 @@ pub struct TextService {
     /// 右键菜单打勾用的开关状态，Server 随 `SyncMode` 每一拍带下来。
     indicator_state: Cell<IndicatorState>,
 
-    /// 激活后一小段时间内忽略转换模式 compartment 的变化，见 [`TextService_Impl::sync_from_conversion_mode`]。
+    /// 激活后、得到焦点后一小段时间内忽略转换模式 compartment 的变化，见 [`TextService_Impl::sync_from_conversion_mode`]。
     conversion_guard_until: Cell<Option<Instant>>,
 
     /// 自启拉起请求后继续吞拼音键的宽限截止时刻；到点还没连上就放行字母（见 [`super::key_sink`]）。
@@ -181,6 +181,11 @@ pub(super) fn on_reconnect_tick() {
 /// 每拍落实超过 150 ms 的 Shift 单击。
 pub(super) fn on_shift_tick() {
     with_active(TextService_Impl::resolve_pending_shift);
+}
+
+/// 轮询在前台的一拍（见 [`super::poll`]）：任务栏深浅变了就让中 / 英图标重画。
+pub(super) fn on_theme_tick() {
+    with_active(|service| service.mode_state.follow_taskbar_theme());
 }
 
 /// 轮询取到了 Server 的全局模式（见 [`super::poll`]）；与当前相同就不动。

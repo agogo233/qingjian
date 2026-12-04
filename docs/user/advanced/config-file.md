@@ -47,13 +47,13 @@ description: 青简的全部设置保存在一个文本配置文件里：位置�
 | `[general] show_english_pronunciation` | 候选 → 英文候选旁显示音标 | `true` / `false`（缺省） |
 | `[general] candidate_diff_highlight` | 外观 → 候选差异字高亮 | `true`（缺省）/ `false`；长候选（4 字及以上）里与首选不同的字换色标出，关掉后整条同色（macOS、Windows，青简渲染器） |
 | `[model] enabled` | 候选 → 本地整句模型 | `true` / `false`（缺省） |
-| `[model] name`、`zhiyi_model`、`zhiyi_tier` | 实验功能 → 用哪个模型、知意用哪一版、知意的性能模式 | `name`：`tongbian`（缺省）、`zhiyi`，选了没下载的不用模型（旧的 `zhiwei` 按 `tongbian` 读）；`zhiyi_model`：`zhiyi`（缺省，1.4V2-Long-L12）、`zhiyi-feather`（zhen-feather-preview-1121）；`zhiyi_tier`：`saver`、`balanced`（缺省）、`accurate` |
+| `[model] name`、`zhiyi_model`、`zhiyi_tier` | 实验功能 → 用哪个模型、知意用哪一版、知意的性能模式 | `name`：`tongbian`（缺省）、`zhiyi`，选了没下载的不用模型（旧的 `zhiwei` 按 `tongbian` 读）；`zhiyi_model`：`zhiyi`（缺省，1.4V2-Long-L12）、`zhiyi-feather`（zhen-feather-preview-1121）；`zhiyi_tier`：`auto`（macOS：插电准确、电池均衡、低电量省电；其它平台回退为 `balanced`）、`saver`、`balanced`（缺省）、`accurate` |
 | `[model] context_memory_seconds` | 只在配置文件里 | 应用不给光标前文时，刚打的字算作前文的时长，缺省 60，0 为一直算 |
 | `[general] english_mode` | 输入法切换 → 英文模式 | `false` 为固定中文 |
 | `[shortcut] switch_mode` | 输入法切换 → 切换键 | 列表，如 `["shift", "control"]` |
 | `[general] default_english`、`remember_mode_per_app` | 输入法切换 → 默认英文模式、按应用记住中英模式 | `true` / `false` |
 | `[general] shift_letter` | 输入法切换 → Shift + 字母 | `passthrough`（交给应用，缺省）或 `compose`（进组句） |
-| `[general] calendar_shortcuts_first` | 快捷键 → 单打 `rq` / `sj` / `xq` / `jq` / `jr` | `true` / `false`，缺省 `false`：打开后整组日期 / 时间 / 星期 / 节气 / 节日排到词的前面；关着时词在前、只跟三条（习惯用简拼打「手机」的别打开） |
+| `[general] u_mode_stroke_hint` | 问字（`u` 模式）→ 候选旁的笔顺提示 | `true` / `false`，缺省 `true`：`u` 模式按笔顺找字时，候选旁的小字给出这个字的标准笔顺，打错一笔时可以对照着看。关掉后那行小字不出 |
 | `[general] punct_commits` | 输入法切换 → 标点先上屏候选 | `true` / `false` |
 | `[general] menubar_indicator` | 输入法切换 → 菜单栏 → 显示中 / 英状态项 | `true`（缺省）/ `false`，隐藏菜单栏的「中 / 英」状态项（仅 macOS） |
 | `[general] preedit` | 外观 → 拼音显示位置 | `both`、`inline`、`window` |

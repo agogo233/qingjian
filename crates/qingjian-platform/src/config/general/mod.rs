@@ -8,8 +8,20 @@ use super::{
 };
 use crate::code_schemes::{self, WUBI86};
 
-/// 每页最多几个候选：数字键只有 1–9。
-pub const MAX_PAGE_SIZE: usize = 9;
+/// 每页最多几个候选：数字键 1–9 之外，`0` 代表第 10 个。
+pub const MAX_PAGE_SIZE: usize = 10;
+
+/// 当前页第 `position` 格（从 0 数）的角标：与数字键一致，第 10 格写 `0`。
+pub fn slot_label(position: usize) -> String {
+    if position + 1 == MAX_PAGE_SIZE {
+        "0".to_owned()
+    } else {
+        (position + 1).to_string()
+    }
+}
+
+/// 全新安装的每页候选数。缺省仍是 9：要 10 个的自己去设置里调。
+pub const DEFAULT_PAGE_SIZE: usize = 9;
 
 /// 翻页键对的可选值，第一项是缺省：第一个键向前、第二个向后。
 /// 缺省不用 `,` `.`：组句中敲逗号句号应该把首选上屏再补一个全角标点（`nihao,zaima` 一气打完），
@@ -44,7 +56,7 @@ pub struct GeneralConfig {
     /// 长候选（4 字及以上）里与首选不一样的字用主题差异色标出。缺省开；关掉后整条候选同色。
     pub candidate_diff_highlight: bool,
 
-    /// 每页候选数，1–9。
+    /// 每页候选数，1–[`MAX_PAGE_SIZE`]（缺省 9）。
     pub page_size: usize,
 
     /// 翻页键对，两个字符：前一个上一页、后一个下一页。
@@ -61,6 +73,10 @@ pub struct GeneralConfig {
     /// 单打 `rq` / `sj` / `xq` / `jq` / `jr` 时，把整组写法排到词的前面。
     /// 缺省关：只用简拼的人（`sj` 想打「手机」）会整页看不到词。
     pub calendar_shortcuts_first: bool,
+
+    /// `u` 模式候选旁看不看那行笔顺 / 读音小字。缺省看：笔画打错位时那里给标准笔顺，
+    /// 用户照着就能看出自己哪一笔敲错了。
+    pub u_mode_stroke_hint: bool,
 
     /// 候选窗口竖排 / 横排。
     pub layout: LayoutMode,
@@ -148,10 +164,10 @@ pub struct GeneralConfig {
     /// 关掉后青简保持中文模式，切换键与语言栏按钮都不再切过去；要打英文请用系统快捷键切到别的输入法。
     pub english_mode: bool,
 
-    /// 默认英文：Windows 是首次使用时，按应用记忆时用于没有记录的应用；Linux 是每个新输入上下文。
+    /// 默认英文：macOS（勾了「单击 Shift」时）与 Windows 是首次使用时，按应用记忆时用于没有记录的应用；Linux 是每个新输入上下文。
     pub default_english: bool,
 
-    /// Windows：按应用 exe 名记住中英状态，仅保存在本次 Server 运行期间。
+    /// macOS（勾了「单击 Shift」时按 bundle identifier）与 Windows（按 exe 名）：按应用记住中英状态，仅保存在本次运行期间。
     pub remember_mode_per_app: bool,
 
     /// 连按两次 Shift 时切换到的第三输入法；缺省关。当前先保存用户选择，运行时接入随第三输入法实现补上。
@@ -284,11 +300,12 @@ impl Default for GeneralConfig {
             translation_pos: true,
             show_tones: false,
             candidate_diff_highlight: true,
-            page_size: MAX_PAGE_SIZE,
+            page_size: DEFAULT_PAGE_SIZE,
             page_keys: PAGE_KEY_OPTIONS[0].to_owned(),
             appearance: Some(Appearance::default()),
             theme: DEFAULT_THEME.to_owned(),
             calendar_shortcuts_first: false,
+            u_mode_stroke_hint: true,
             layout: LayoutMode::default(),
             horizontal_grid: false,
             grid_page_keys: false,
@@ -526,7 +543,7 @@ impl GeneralConfig {
             .clamp(1, qingjian_core::ENGLISH_CANDIDATES_MAX)
     }
 
-    /// 夹到 1–9 的英文最高位次；1 即不限制。
+    /// 夹到 1–[`MAX_PAGE_SIZE`] 的英文最高位次；1 即不限制。
     pub fn english_min_position(&self) -> usize {
         self.english_min_position.clamp(1, MAX_PAGE_SIZE)
     }

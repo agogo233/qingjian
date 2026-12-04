@@ -58,6 +58,14 @@ fn prefix_words_allow_word_by_word_commit() {
 }
 
 #[test]
+fn enter_commits_the_spelled_pinyin_not_the_digits() {
+    let mut engine = nine_key();
+    engine.set_input("52432");
+    assert_eq!(engine.take_raw(), "kaifa");
+    assert!(engine.composition().is_empty());
+}
+
+#[test]
 fn committing_consumes_the_separator() {
     let mut engine = nine_key();
     let query = query(&mut engine, "94'26");
@@ -279,7 +287,7 @@ fn single_n_or_m_offers_the_interjection_but_stays_an_initial() {
 #[test]
 fn interjection_is_not_cut_out_of_a_longer_pinned_syllable() {
     // 选定 hang 后不该再切出 ha + ng
-    let (shapes, _) = crate::nine_key::segment("hang");
+    let (shapes, _) = crate::nine_key::segment("hang", crate::nine_key::Keypad::Nine);
     assert!(
         shapes
             .iter()
@@ -440,4 +448,74 @@ fn single_char_mode_keeps_first_syllable_chars_when_words_exceed_limit() {
         &texts[..texts.len().min(10)]
     );
     assert!(texts.contains(&"有") && texts.contains(&"游"));
+}
+
+#[test]
+fn chosen_three_char_word_stays_ahead_of_nine_key_sentence() {
+    struct SingleCharModel;
+    impl sentence::LanguageModel for SingleCharModel {
+        fn log_prob(&self, _previous: Option<&str>, word: &str) -> Option<f64> {
+            matches!(word, "做" | "上" | "叫").then_some(-2.0)
+        }
+    }
+    let dictionary =
+        "左上角\tzuo shang jiao\t155\n做\tzuo\t90000\n上\tshang\t90000\n叫\tjiao\t90000\n";
+    let mut engine = Engine::new(Dictionary::parse(dictionary).unwrap())
+        .with_language_model(Box::new(SingleCharModel))
+        .with_learner(Box::new(CountingLearner(HashMap::new())));
+    engine.set_nine_key(true);
+
+    let before = query(&mut engine, "986742645426");
+    assert_eq!(texts_of(&before)[0], "做上叫");
+    assert_eq!(texts_of(&before)[1], "左上角");
+
+    let word = before
+        .candidates
+        .items
+        .into_iter()
+        .find(|c| c.text == "左上角" && c.kind == CandidateKind::Chinese)
+        .unwrap();
+    engine.commit(&word);
+
+    let after = query(&mut engine, "986742645426");
+    assert_eq!(texts_of(&after)[0], "左上角");
+    assert_eq!(texts_of(&after)[1], "做上叫");
+}
+
+#[test]
+fn chosen_two_char_word_beats_nine_key_sentence_after_two_selections() {
+    struct SingleCharModel;
+    impl sentence::LanguageModel for SingleCharModel {
+        fn log_prob(&self, _previous: Option<&str>, word: &str) -> Option<f64> {
+            matches!(word, "一" | "接").then_some(-2.0)
+        }
+    }
+    let dictionary = "已接\tyi jie\t120\n一\tyi\t90000\n接\tjie\t90000\n";
+    let mut engine = Engine::new(Dictionary::parse(dictionary).unwrap())
+        .with_language_model(Box::new(SingleCharModel))
+        .with_learner(Box::new(CountingLearner(HashMap::new())));
+    engine.set_nine_key(true);
+
+    let pick_word = |engine: &mut Engine| {
+        let q = query(engine, "94543");
+        let word = q
+            .candidates
+            .items
+            .into_iter()
+            .find(|c| c.text == "已接" && c.kind == CandidateKind::Chinese)
+            .unwrap();
+        engine.commit(&word);
+    };
+
+    let before = query(&mut engine, "94543");
+    assert_eq!(texts_of(&before)[0], "一接");
+    assert_eq!(texts_of(&before)[1], "已接");
+
+    pick_word(&mut engine);
+    assert_eq!(texts_of(&query(&mut engine, "94543"))[0], "一接");
+
+    pick_word(&mut engine);
+    let after = query(&mut engine, "94543");
+    assert_eq!(texts_of(&after)[0], "已接");
+    assert_eq!(texts_of(&after)[1], "一接");
 }

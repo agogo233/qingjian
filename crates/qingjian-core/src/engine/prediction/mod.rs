@@ -30,12 +30,12 @@ pub use script::translation_target;
 pub use surrounding_text::SurroundingText;
 
 use super::{
-    Engine, MIN_PREDICTION_LETTERS, PREDICTION_CANDIDATE_HINTS, SENTENCE_WORD_MAX_CHARS, is_raw,
-    query, segment_longest_prefix, take_first_chars, take_last_chars,
+    Engine, MIN_PREDICTION_LETTERS, PREDICTION_CANDIDATE_HINTS, SENTENCE_WORD_MAX_CHARS, query,
 };
 use crate::candidate::Candidate;
 use crate::engine::commit::LastCommit;
 use crate::engine::input_log::{InputLogEntry, InputLogger, InputSource};
+use crate::engine::keys::{is_raw, segment_longest_prefix, take_first_chars, take_last_chars};
 use crate::parser::{self, Segmentation};
 use crate::{sentence, shortcut};
 
@@ -508,7 +508,7 @@ impl Engine {
         let restored = self.traditional.restore(text);
         let text = restored.as_deref().unwrap_or(text);
         let (_, input) = self.whole_scope();
-        self.apply_retraction(&input, text);
+        self.apply_retraction(&input, "", text);
         self.recording.clear();
         let keys = self.composition.scope().to_owned();
         let log_id = self.log_commit(&keys, text, InputSource::CloudSentence);

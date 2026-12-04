@@ -142,6 +142,10 @@ pub struct Args {
     #[arg(long)]
     pub nine_key: bool,
 
+    /// 十四键方案：输入写十四键的码（全键盘两两并键，码是键上第一个字母的大写，`BUGAO` → 你好）；与 `--nine-key` 同给时也按十四键
+    #[arg(long)]
+    pub fourteen_key: bool,
+
     /// 形码：码表 TSV（`词\t编码\t词频`，按 86 五笔记日志、按键规则全关）或方案目录（`scheme.toml` + 码表）。
     /// 给了就开着形码；`--wubi` 是旧写法
     #[arg(long, alias = "wubi", value_name = "码表或方案目录")]
@@ -163,7 +167,7 @@ pub struct Args {
     #[arg(long)]
     pub neural_context: Option<usize>,
 
-    /// 试验：回放时用知意的选词模型重排第一页候选（解压的 safetensors 模型目录）
+    /// 试验：回放时用知意的选词模型重排第一页候选（解压的 safetensors 模型目录）；`--png` 出图时与 macOS 壳一样接到引擎的选词重排上
     #[arg(long)]
     pub zhiyi: Option<PathBuf>,
 
@@ -188,14 +192,9 @@ pub struct Args {
     #[arg(long, requires = "zhiyi_onnx")]
     pub onnx_runtime: Option<PathBuf>,
 
-    /// 词级三元模型（知意输入法的 `zh.ngram`）：选词重排里整段候选的语言模型分改由它给，整句词图里与二元模型插值
+    /// 显式指定词级三元模型（`.qjm` 或裸 `.ngram`，覆盖默认的随包含章·章句）：选词重排与整句词图改由它打分
     #[arg(long)]
     pub ngram: Option<PathBuf>,
-
-    /// 不从 `--ngram` 的词表补词（缺省补：词库没有的词按 `qingjian_dictionary::supplement` 在内存里生成，与 Windows Server 一样），
-    /// 前后对比用
-    #[arg(long, requires = "ngram")]
-    pub no_ngram_words: bool,
 
     /// 知意的档位：saver / balanced / accurate，与配置 `[model] zhiyi_tier` 同义
     #[arg(long, default_value = "balanced", value_parser = parse_zhiyi_tier)]
@@ -209,9 +208,37 @@ pub struct Args {
     #[arg(long)]
     pub typing: bool,
 
-    /// 只显示前 N 个候选
+    /// 只显示前 N 个候选（`--png` 出图时是一页几个）
     #[arg(long, default_value_t = 9)]
     pub limit: usize,
+
+    /// 把每段输入的第一页候选用真实渲染器画成 PNG 存到这个目录，不打印候选
+    #[arg(long)]
+    pub png: Option<PathBuf>,
+
+    /// 出图排布：vertical / horizontal
+    #[arg(long, default_value = "vertical", value_parser = ["vertical", "horizontal"])]
+    pub png_layout: String,
+
+    /// 出图用深色
+    #[arg(long)]
+    pub png_dark: bool,
+
+    /// 出图用的主题：内置主题 id 或主题目录；不给用缺省主题
+    #[arg(long)]
+    pub png_theme: Option<String>,
+
+    /// 出图的点 → 像素倍数
+    #[arg(long, default_value_t = 2.0)]
+    pub png_scale: f32,
+
+    /// 出图不画译词（学习语言选「不显示」时的样子）
+    #[arg(long)]
+    pub png_no_translation: bool,
+
+    /// 出图时光标前的文字（应用里已有的前文），知意等看前文的模型按它挑词
+    #[arg(long)]
+    pub png_context: Option<String>,
 
     /// 回放评测：读输入日志（input-log.jsonl），把每次上屏时的键重新喂给引擎，算首选命中率等指标。只在内存里学习，不写任何文件
     #[arg(long)]

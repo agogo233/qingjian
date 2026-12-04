@@ -9,10 +9,11 @@ use std::time::Instant;
 use qingjian_core::{EmojiTable, Engine, Language, Translator};
 use qingjian_dictionary::{Dictionary, WordList};
 use qingjian_learning::{FrequencyLearner, PhraseBook, UsageStats, VocabularyBook};
-use qingjian_lm::BigramModel;
+use qingjian_lm::LanguageModelFiles;
 use qingjian_translate::{Glossary, LayeredTranslator, PersonalGlossary, downloaded_glossary};
 
 use crate::error::AndroidError;
+use crate::store::downloads::downloads_dir;
 
 pub fn assemble(data_dir: &Path, user_dir: &Path) -> Result<Engine, AndroidError> {
     let started = Instant::now();
@@ -22,7 +23,7 @@ pub fn assemble(data_dir: &Path, user_dir: &Path) -> Result<Engine, AndroidError
         entries = dictionary.len(),
         learned = learner.len(),
         dictionary_ms = started.elapsed().as_millis(),
-        "词库与学习数据已加载"
+        "dictionary and learning data loaded"
     );
     let mut engine = Engine::new(dictionary)
         .with_learner(Box::new(learner))
@@ -35,28 +36,35 @@ pub fn assemble(data_dir: &Path, user_dir: &Path) -> Result<Engine, AndroidError
     if english_glossary.is_file() {
         match Glossary::from_path(Language::Chinese, &english_glossary) {
             Ok(glossary) => engine = engine.with_english_translator(Box::new(glossary)),
-            Err(error) => tracing::warn!(%error, "英→中释义表加载失败"),
+            Err(error) => tracing::warn!(%error, "english-chinese glossary failed to load"),
         }
     }
     let english = packed_or_tsv(data_dir, "english");
     if english.is_file() {
         match WordList::from_path(&english) {
             Ok(words) => engine = engine.with_english(words),
-            Err(error) => tracing::warn!(%error, "英文词表加载失败"),
+            Err(error) => tracing::warn!(%error, "english word list failed to load"),
         }
     }
     if let Some(table) = load_emoji(data_dir) {
         engine = engine.with_emoji(table);
     }
-    let model = data_dir.join("lm.qj");
-    if model.is_file() {
+    if let Some(files) = LanguageModelFiles::find_lite(data_dir) {
         let started = Instant::now();
-        match BigramModel::from_path(&model) {
+        match files.load() {
             Ok(model) => {
-                tracing::info!(load_ms = started.elapsed().as_millis(), "语言模型已加载");
+                let meta = model.metadata();
+                tracing::info!(
+                    name = meta.map_or("raw", |m| m.name.as_str()),
+                    version = meta.map_or("raw", |m| m.version.as_str()),
+                    load_ms = started.elapsed().as_millis(),
+                    "trigram language model loaded"
+                );
                 engine = engine.with_language_model(Box::new(model));
             }
-            Err(error) => tracing::warn!(%error, "语言模型加载失败，使用词频整句"),
+            Err(error) => {
+                tracing::warn!(%error, "language model failed to load, using word frequencies for sentences")
+            }
         }
     }
     load_phrases(&mut engine, user_dir);
@@ -113,9 +121,15 @@ pub(crate) fn load_translator(
 }
 
 /// `.qj` 优先，没有就用同名 TSV（开发时随包的是 assets/sample/ 样例）。
-/// 释义表：用户目录 `glossaries/` 里下载的优先，其次随包的（可能不存在，调用方再看）。
-fn glossary_path(data_dir: &Path, user_dir: &Path, language: Language) -> PathBuf {
-    let downloaded = downloaded_glossary(user_dir, language);
+/// 学习语言（代码，如 `ja`）有没有释义表可挂（随包的或词库页下载的）；`off` 为否。首页据此提示去下载。
+pub fn has_glossary(data_dir: &Path, user_dir: &Path, language: &str) -> bool {
+    crate::options::learning_language(language)
+        .is_some_and(|language| glossary_path(data_dir, user_dir, language).is_file())
+}
+
+/// 释义表：词库页下载的（`downloads/glossaries/`）优先，其次随包的（可能不存在，调用方再看）。
+pub(crate) fn glossary_path(data_dir: &Path, user_dir: &Path, language: Language) -> PathBuf {
+    let downloaded = downloaded_glossary(&downloads_dir(user_dir), language);
     if downloaded.is_file() {
         downloaded
     } else {

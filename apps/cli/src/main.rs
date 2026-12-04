@@ -15,6 +15,7 @@ mod mine;
 mod repl;
 mod replay;
 mod rescoring;
+mod shot;
 mod tuning;
 mod userwords;
 mod wordlist;
@@ -30,7 +31,7 @@ use qingjian_dictionary::{
     AuxCodeLookup, AuxCodeTable, CodeTable, Dictionary, GENERAL_DICTIONARY, WordList,
 };
 use qingjian_learning::FrequencyLearner;
-use qingjian_lm::BigramModel;
+use qingjian_lm::{LanguageModelFiles, TrigramModel};
 use qingjian_platform::pronunciations::{ENGLISH_PRONUNCIATIONS_FILE, load_english_pronunciations};
 use qingjian_platform::{Config, Scheme, code_schemes, shuangpin_schemes};
 use qingjian_predict::CloudPredictor;
@@ -165,6 +166,36 @@ fn run() -> Result<(), CliError> {
         if let Some(reranker) = &reranker {
             println!("{}", reranker.summary());
         }
+        return Ok(());
+    }
+    if let Some(out) = &args.png {
+        // 出图走输入法的查询路径：知意与 macOS 壳一样接在引擎的选词重排上（回放与评测另用 `zhiyi::Reranker`）
+        if let Some(dir) = &args.zhiyi {
+            let started = Instant::now();
+            let scorer = qingjian_neural::zhiyi::ChoiceScorer::load(dir)?;
+            engine.set_choice_model(Some(Arc::new(scorer)));
+            engine.set_choice_tier(args.zhiyi_tier.choice_tier());
+            tracing::info!(
+                load_ms = started.elapsed().as_millis(),
+                tier = args.zhiyi_tier.key(),
+                "zhiyi choice model attached"
+            );
+        }
+        let options = shot::Options {
+            out,
+            layout: if args.png_layout == "horizontal" {
+                qingjian_render::Layout::Horizontal
+            } else {
+                qingjian_render::Layout::Vertical
+            },
+            dark: args.png_dark,
+            theme: args.png_theme.as_deref(),
+            scale: args.png_scale,
+            page_size: args.limit,
+            no_translation: args.png_no_translation,
+            context: args.png_context.as_deref(),
+        };
+        shot::run(&mut engine, &args.inputs, &options)?;
         return Ok(());
     }
     if args.inputs.is_empty() {
@@ -322,26 +353,6 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
         );
         engine = engine.with_emoji(table);
     }
-    // 语言模型可选：没有就退化成一元词频整句；打包过的 lm.qj 优先
-    let packed = std::path::PathBuf::from("data/generated/lm.qj");
-    let unigram = std::path::PathBuf::from("data/generated/lm-unigram.tsv");
-    let bigram = std::path::PathBuf::from("data/generated/lm-bigram.tsv");
-    let mut bigram_model = None;
-    if packed.is_file() || (unigram.is_file() && bigram.is_file()) {
-        let started = Instant::now();
-        let model = if packed.is_file() {
-            BigramModel::from_path(&packed)?
-        } else {
-            BigramModel::from_paths(&unigram, &bigram)?
-        };
-        tracing::info!(
-            words = model.word_count(),
-            bigrams = model.bigram_count(),
-            load_ms = started.elapsed().as_millis(),
-            "language model loaded"
-        );
-        bigram_model = Some(model);
-    }
     if let Some(dir) = &args.neural {
         let started = Instant::now();
         let scorer = qingjian_neural::CharScorer::load(dir)?;
@@ -385,43 +396,32 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
             "zhiyi reranking enabled"
         );
     }
+    let generated = Path::new("data/generated");
     if let Some(path) = &args.ngram {
         let started = Instant::now();
-        let model = qingjian_lm::TrigramModel::open(path)?;
+        let model = Arc::new(TrigramModel::open(path)?);
+        let meta = model.metadata();
         tracing::info!(
-            unigrams = model.unigram_count(),
-            bigrams = model.bigram_count(),
-            trigrams = model.trigram_count(),
+            name = meta.map_or("raw", |m| m.name.as_str()),
+            version = meta.map_or("raw", |m| m.version.as_str()),
             mb = model.bytes() >> 20,
             load_ms = started.elapsed().as_millis(),
             "trigram model loaded"
         );
-        if !args.no_ngram_words {
-            let started = Instant::now();
-            let mut references = vec![engine.dictionary()];
-            references.extend(engine.extra_dictionaries());
-            let mut words = qingjian_dictionary::supplement(model.vocabulary(), &references)?;
-            tracing::info!(
-                entries = words.len(),
-                build_ms = started.elapsed().as_millis(),
-                "trigram model words added"
-            );
-            words.set_secondary(true);
-            engine.set_model_words(Some(words));
-        }
-        engine.set_phrase_model(Some(Arc::new(model)));
-        // 整句词图另映射一份（同一文件，页面共用）：与二元模型插值
-        let trigram = Box::new(qingjian_lm::TrigramModel::open(path)?);
-        engine = engine.with_language_model(match bigram_model.take() {
-            Some(bigram) => Box::new(qingjian_lm::MixedModel::new(
-                trigram,
-                Box::new(bigram),
-                qingjian_lm::TRIGRAM_WEIGHT,
-            )),
-            None => trigram,
-        });
-    }
-    if let Some(model) = bigram_model {
+        engine.set_phrase_model(Some(Arc::clone(&model) as _));
+        engine = engine.with_language_model(Box::new(model));
+    } else if let Some(files) = LanguageModelFiles::find(generated) {
+        let started = Instant::now();
+        let model = files.load()?;
+        let meta = model.metadata();
+        tracing::info!(
+            name = meta.map_or("raw", |m| m.name.as_str()),
+            version = meta.map_or("raw", |m| m.version.as_str()),
+            mb = model.bytes() >> 20,
+            load_ms = started.elapsed().as_millis(),
+            "trigram language model loaded"
+        );
+        engine.set_phrase_model(Some(Arc::clone(&model) as _));
         engine = engine.with_language_model(Box::new(model));
     }
     if let Some(path) = &args.eval_p2c {
@@ -498,7 +498,10 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
         args.shuangpin_full_pinyin || config.general.shuangpin_full_pinyin,
     );
     engine.set_zhuyin_mode(scheme == Scheme::Zhuyin);
-    engine.set_nine_key(args.nine_key);
+    engine.set_nine_key(args.nine_key || args.fourteen_key);
+    if args.fourteen_key {
+        engine.set_keypad(qingjian_core::nine_key::Keypad::Fourteen);
+    }
     // 拼音侧关掉且形码开着才是「只用形码」；两边都关着时留拼音兜底
     engine.set_phonetic(scheme.is_on() || !code);
     // 形码的码表由 `--code` 显式给（配置只说「用哪套」，码表文件在哪由壳决定）

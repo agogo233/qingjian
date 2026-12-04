@@ -22,6 +22,7 @@ mod candidate_editor;
 mod click;
 mod command;
 mod commit;
+mod digits;
 mod display;
 mod enter_translation;
 mod navigation;
@@ -30,6 +31,8 @@ mod text;
 mod trace;
 mod translate;
 mod vietnamese;
+
+use digits::{digit_key, digit_offset};
 
 pub use click::{
     click, commit_pending_after_switch, menu_items, menu_pick, panel_mouse,
@@ -69,7 +72,12 @@ define_class!(
         fn handle_event(&self, event: Option<&NSEvent>, client: Option<&AnyObject>) -> bool {
             match (event, client) {
                 (Some(event), Some(client)) => {
-                    self.note_event_controller();
+                    // 只在真正按下键时更新活跃会话：跨应用 Cmd+Tab 切换时，旧应用常在新应用
+                    // `activateServer:` 之后才收到滞后的修饰键变化（FlagsChanged），
+                    // 若在这里覆写 ACTIVE，随后到达的旧应用 `deactivateServer:` 会误判为当前会话。
+                    if event.r#type() == NSEventType::KeyDown {
+                        self.note_event_controller();
+                    }
                     let client = TextClient::new(client);
                     // panic 拦下后把缓冲区原样上屏，这个按键交还给应用
                     catch_panic("handleEvent", || {
@@ -89,7 +97,7 @@ define_class!(
         }
 
         /// 声明要收的事件种类。父类缺省只回 `NSKeyDownMask`（Apple 文档原文），所以修饰键事件一直收不到，
-        /// Shift 的按下 / 抬起只能靠轮询采样（见 `host/mode/switch.rs`）；补上 flagsChanged 才有精确边沿。
+        /// Shift 的按下 / 抬起只能靠轮询采样（见 `host/mode/switch`）；补上 flagsChanged 才有精确边沿。
         #[unsafe(method(recognizedEvents:))]
         fn recognized_events(&self, _sender: Option<&AnyObject>) -> NSUInteger {
             (NSEventMask::KeyDown.0 | NSEventMask::FlagsChanged.0) as NSUInteger
@@ -132,17 +140,19 @@ define_class!(
                 // 用户要往 [apps] 里加应用时，从这条日志抄 bundle identifier；排查应用兼容问题也靠它，所以缺省级别就记
                 let bundle = sender.and_then(|s| TextClient::new(s).bundle_identifier());
                 if let Some(bundle) = &bundle {
-                    tracing::info!(%bundle, "当前应用");
+                    tracing::info!(%bundle, "active application");
                 }
                 host::with(|h| {
-                    h.engine.set_application(bundle);
+                    h.engine.set_application(bundle.clone());
                     h.engine.enter_input_box();
                     h.refresh_text_replacements();
                     h.reload_config_if_changed();
                     h.mode_switch.reset();
+                    h.activate_app_mode(bundle.as_deref());
                     let english = h.english_mode();
                     let vietnamese = h.vietnamese_mode();
                     h.indicator.activate(english, vietnamese);
+                    h.sync_osd_mode_baseline();
                     h.watch.start();
                 });
             });
@@ -172,14 +182,23 @@ define_class!(
         #[unsafe(method(deactivateServer:))]
         fn deactivate_server(&self, sender: Option<&AnyObject>) {
             let client = sender.map(TextClient::new);
+            let is_current = self.clear_active();
             // 被莫名切回 ABC 时靠这一行查：切到了谁、在哪个应用里、是不是密码框
             tracing::info!(
                 app = client.and_then(|c| c.bundle_identifier()).as_deref().unwrap_or("-"),
                 next_source = crate::app::input_source::current_id().as_deref().unwrap_or("-"),
                 secure_input = crate::imk::secure_input::enabled(),
+                stale = !is_current,
                 "deactivateServer"
             );
-            self.clear_active();
+            // 跨应用切换时，旧会话的 deactivateServer 常比新会话的 activateServer 晚几百毫秒到达；
+            // Controller 本身不存组句缓冲，Host（engine / vietnamese / window / indicator / watch）是进程级单例，
+            // 此时已归新会话所有——不能再调 commit_* / end_trace（否则会把新会话的组句误提交给旧应用），
+            // 也不能收起菜单栏状态项或停定时器。旧会话若有未上屏内容已在失焦前由 IMK `commitComposition:` 提交，
+            // 学习数据落盘由活跃新会话的定时器和后续停用负责。
+            if !is_current {
+                return;
+            }
             let done = catch_panic("deactivateServer", || {
                 if let Some(client) = client {
                     self.commit_vietnamese(client);
@@ -225,22 +244,6 @@ const RESCORE_LOOKBACK: usize = 192;
 /// 登录 / 锁屏窗口的 bundle identifier。
 const LOGIN_WINDOW: &str = "com.apple.loginwindow";
 
-/// 数字行与小键盘的键码对应的数字 1–9（ANSI 布局的物理键）。
-fn digit_key(key_code: u16) -> Option<usize> {
-    Some(match key_code {
-        18 | 83 => 1,
-        19 | 84 => 2,
-        20 | 85 => 3,
-        21 | 86 => 4,
-        23 | 87 => 5,
-        22 | 88 => 6,
-        26 | 89 => 7,
-        28 | 91 => 8,
-        25 | 92 => 9,
-        _ => return None,
-    })
-}
-
 impl QingjianInputController {
     /// 登录 / 锁屏窗口：输入源菜单里没有青简，loginwindow 却照样激活它，按键一律交还系统。
     ///
@@ -255,6 +258,13 @@ impl QingjianInputController {
     /// （要借文本客户端，所以放在 Host 借用之外，同定时器那条路）。
     fn handle_shift_event(&self, event: &NSEvent, client: TextClient<'_>) {
         let key = event.keyCode();
+        // 仅在冷启动尚未拿到宿主 bundle id 且当前确为 Shift 键时补查一次，避免每次修饰键
+        // 都做跨进程 IPC，也防止 Cmd+Tab 切应用时旧应用的滞后修饰键覆写新应用模式。
+        if host::Host::is_shift_key(key)
+            && host::with(|h| h.engine.application().is_none()).unwrap_or(false)
+        {
+            self.note_application(&client);
+        }
         let down = event.modifierFlags().contains(NSEventModifierFlags::Shift);
         if host::with(|h| h.shift_event(key, down)).unwrap_or(false) {
             click::commit_raw_after_switch();

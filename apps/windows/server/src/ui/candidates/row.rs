@@ -69,7 +69,7 @@ pub(crate) fn from_candidate(
         annotation.push((reading, Tone::Faint));
     }
     Row {
-        index: (position + 1).to_string(),
+        index: qingjian_platform::slot_label(position),
         text: candidate.text.clone(),
         diff: Vec::new(),
         code,
