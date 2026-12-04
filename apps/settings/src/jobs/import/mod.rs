@@ -1,5 +1,6 @@
-//! 导入词库、码表：选文件在界面线程（系统的文件选择窗口要在主线程开），转换放后台线程（大的 Rime 词库要转好几秒），
-//! 转完叫醒窗口。词库只有一个入口：第二列是形码编码的（五笔词库）自动改存成形码词库，跟方案的码表合用。
+//! 导入词库、码表：转换放后台线程（大的 Rime 词库要转好几秒，不冻主线程）；Windows 上连同选文件
+//! 弹框一并放后台线程并绑主窗口句柄（[`ParentWindow`]），避开 `WndProc` 模态重入卡死。转完叫醒窗口。
+//! 词库只有一个入口：第二列是形码编码的（五笔词库）自动改存成形码词库，跟方案的码表合用。
 
 mod report;
 mod target;
@@ -22,7 +23,8 @@ const MAX_SKIPPED_SHOWN: usize = 5;
 
 #[derive(Default)]
 pub struct ImportJob {
-    result: Arc<Mutex<Option<Report>>>,
+    /// `None` 仍在跑；`Some(None)` 用户取消了；`Some(Some(report))` 完成。
+    result: Arc<Mutex<Option<Option<Report>>>>,
 
     running: Option<Kind>,
 }
@@ -32,7 +34,9 @@ impl ImportJob {
         self.running
     }
 
-    /// 弹出文件选择窗口；没选就算了。
+    /// 弹出文件选择窗口；没选就算了。Windows 上弹框放后台线程，选中后由 [`Self::finish`] 接续。
+    /// Windows 上弹框与转换一并放后台线程并绑主窗口句柄（[`ParentWindow`]），避开 `WndProc`
+    /// 里同步弹模态对话框引发的卡死；结果由 [`Self::finish`] 在主线程接。
     pub fn start(
         &mut self,
         kind: Kind,
@@ -42,45 +46,74 @@ impl ImportJob {
     ) -> Result<bool, String> {
         let dir = kind.user_dir().ok_or(tr("common.no_data_dir"))?;
         let words_dir = Kind::CodeWords.user_dir().ok_or(tr("common.no_data_dir"))?;
-        let base = match parent {
-            Some(parent) => rfd::FileDialog::new().set_parent(parent),
-            None => rfd::FileDialog::new(),
-        };
-        let dialog = match kind {
-            Kind::Dictionary | Kind::CodeWords => base
-                .add_filter(
-                    tr("import.dictionary_files"),
-                    &["tsv", "txt", "yaml", "yml", "scel", "qj", "qjz"],
-                )
-                .set_title(tr("dictionaries.import")),
-            Kind::CodeTable => base
-                .add_filter(tr("import.code_table_files"), &["yaml", "yml", "qj"])
-                .set_title(tr("input.import_code_table")),
-        };
-        let Some(sources) = dialog
-            .add_filter(tr("import.all_files"), &["*"])
-            .pick_files()
-        else {
-            return Ok(false);
-        };
-        self.running = Some(kind);
-        let result = Arc::clone(&self.result);
-        std::thread::spawn(move || {
-            let report = run(kind, &sources, &dir, &words_dir, &code);
-            if let Ok(mut slot) = result.lock() {
-                *slot = Some(report);
-            }
-            if let Some(waker) = waker {
-                waker.wake();
-            }
-        });
-        Ok(true)
+
+        #[cfg(windows)]
+        {
+            self.running = Some(kind);
+            let result = Arc::clone(&self.result);
+            let parent = parent.cloned();
+            std::thread::spawn(move || {
+                let outcome = dialog(kind, parent.as_ref())
+                    .add_filter(tr("import.all_files"), &["*"])
+                    .pick_files()
+                    .map(|sources| run(kind, &sources, &dir, &words_dir, &code));
+                if let Ok(mut slot) = result.lock() {
+                    *slot = Some(outcome);
+                }
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+            });
+            return Ok(true);
+        }
+
+        #[cfg(not(windows))]
+        {
+            let Some(sources) = dialog(kind, parent)
+                .add_filter(tr("import.all_files"), &["*"])
+                .pick_files()
+            else {
+                return Ok(false);
+            };
+            self.running = Some(kind);
+            let result = Arc::clone(&self.result);
+            std::thread::spawn(move || {
+                let report = run(kind, &sources, &dir, &words_dir, &code);
+                if let Ok(mut slot) = result.lock() {
+                    *slot = Some(Some(report));
+                }
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+            });
+            Ok(true)
+        }
     }
 
-    pub fn finish(&mut self) -> Option<Report> {
-        let report = self.result.lock().ok()?.take()?;
+    /// 后台弹框与转换的结果：`None` 仍在跑；`Some(None)` 用户取消了；`Some(Some(report))` 完成。
+    pub fn finish(&mut self) -> Option<Option<Report>> {
+        let outcome = self.result.lock().ok()?.take()?;
         self.running = None;
-        Some(report)
+        Some(outcome)
+    }
+}
+
+/// 按导入类型配好文件对话框（筛选、标题），并挂到主窗口下。
+fn dialog(kind: Kind, parent: Option<&ParentWindow>) -> rfd::FileDialog {
+    let base = match parent {
+        Some(parent) => rfd::FileDialog::new().set_parent(parent),
+        None => rfd::FileDialog::new(),
+    };
+    match kind {
+        Kind::Dictionary | Kind::CodeWords => base
+            .add_filter(
+                tr("import.dictionary_files"),
+                &["tsv", "txt", "yaml", "yml", "scel", "qj", "qjz"],
+            )
+            .set_title(tr("dictionaries.import")),
+        Kind::CodeTable => base
+            .add_filter(tr("import.code_table_files"), &["yaml", "yml", "qj"])
+            .set_title(tr("input.import_code_table")),
     }
 }
 

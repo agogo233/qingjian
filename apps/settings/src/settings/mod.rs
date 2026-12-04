@@ -109,6 +109,10 @@ pub struct Settings {
 
     pub export: ExportJob,
 
+    /// Windows 上「导入短语 / 导入设置」的后台弹框（别的平台在主线程弹，不用它）。
+    #[cfg(windows)]
+    pick: crate::jobs::pick::PickJob,
+
     /// 正在下的模型或词库，一次一个。
     pub download: Downloads,
 
@@ -229,6 +233,8 @@ impl Settings {
             library: Library::scan(),
             import: ImportJob::default(),
             export: ExportJob::default(),
+            #[cfg(windows)]
+            pick: crate::jobs::pick::PickJob::default(),
             download: Downloads::new(downloads_dir()),
             dict_index: DictIndex::new(cache_dir()),
             model_index: ModelIndex::new(cache_dir()),

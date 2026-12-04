@@ -1,5 +1,7 @@
 //! 自定义短语的编辑卡片（打开、关闭、存回配置）与导入导出。
 
+use std::path::PathBuf;
+
 use bamboo_slip::TextEdit;
 use qingjian_core::CustomPhrase;
 use qingjian_core::custom_phrase::{DEFAULT_WEIGHT, merge_imported, parse_weight};
@@ -7,6 +9,8 @@ use qingjian_platform::{Config, export_phrases, import_phrases};
 
 use super::Settings;
 use crate::i18n::{tr, tr_args};
+#[cfg(windows)]
+use crate::jobs::pick::Pick;
 use crate::message::FieldId;
 use crate::phrase_editor::PhraseEditor;
 
@@ -99,16 +103,31 @@ impl Settings {
     }
 
     /// 选一个导出的短语文件（或「文字、Tab、输入码」一行一条的文本），短语并进现有的；同码同文本的不重复加。
+    /// Windows 上弹框放后台线程（绑定主窗口句柄），选完在 `App::wake` 里接续 [`Self::merge_phrases`]。
     pub(super) fn import_phrases(&mut self) {
-        let Some(source) = self
-            .file_dialog()
-            .set_title(tr("phrases.import_title"))
-            .add_filter(tr("phrases.file_filter"), &["toml", "txt", "tsv"])
-            .add_filter(tr("import.all_files"), &["*"])
-            .pick_file()
-        else {
+        #[cfg(windows)]
+        {
+            self.pick
+                .start(Pick::Phrases, self.window.as_ref(), self.waker.clone());
             return;
-        };
+        }
+        #[cfg(not(windows))]
+        {
+            let Some(source) = self
+                .file_dialog()
+                .set_title(tr("phrases.import_title"))
+                .add_filter(tr("phrases.file_filter"), &["toml", "txt", "tsv"])
+                .add_filter(tr("import.all_files"), &["*"])
+                .pick_file()
+            else {
+                return;
+            };
+            self.merge_phrases(source);
+        }
+    }
+
+    /// 把选好的短语文件并进现有的；同码同文本的不重复加。
+    pub(super) fn merge_phrases(&mut self, source: PathBuf) {
         let result = std::fs::read_to_string(&source)
             .map_err(|error| tr_args("phrases.cant_read", &[("error", &error)]))
             .and_then(|text| import_phrases(&text))

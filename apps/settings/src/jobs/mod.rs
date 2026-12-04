@@ -6,5 +6,7 @@ pub mod download;
 pub mod export;
 pub mod import;
 pub mod model_index;
+#[cfg(windows)]
+pub mod pick;
 pub mod restore;
 pub mod update_check;

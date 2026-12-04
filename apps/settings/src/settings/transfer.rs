@@ -1,11 +1,15 @@
 //! 「高级」页的设置导入导出：只搬设置，短语、云服务密钥与状态条位置留在这台电脑（规则在
 //! `qingjian_platform::export_settings` / `import_settings`）。导入前把现在的配置另存一份。
 
+use std::path::PathBuf;
+
 use qingjian_platform::{export_settings, import_settings};
 
 use super::Settings;
 
 use crate::i18n::{tr, tr_args};
+#[cfg(windows)]
+use crate::jobs::pick::Pick;
 
 /// 消息挂在哪一行下面。
 const SLOT: &str = "config-transfer";
@@ -53,15 +57,29 @@ impl Settings {
     }
 
     pub(super) fn import_config(&mut self) {
-        let Some(source) = self
-            .file_dialog()
-            .set_title(tr("transfer.import_title"))
-            .add_filter(tr("transfer.file_filter"), &["toml"])
-            .add_filter(tr("import.all_files"), &["*"])
-            .pick_file()
-        else {
+        #[cfg(windows)]
+        {
+            self.pick
+                .start(Pick::Config, self.window.as_ref(), self.waker.clone());
             return;
-        };
+        }
+        #[cfg(not(windows))]
+        {
+            let Some(source) = self
+                .file_dialog()
+                .set_title(tr("transfer.import_title"))
+                .add_filter(tr("transfer.file_filter"), &["toml"])
+                .add_filter(tr("import.all_files"), &["*"])
+                .pick_file()
+            else {
+                return;
+            };
+            self.merge_config(source);
+        }
+    }
+
+    /// 把选好的设置文件并进当前配置，导入前另存一份。
+    pub(super) fn merge_config(&mut self, source: PathBuf) {
         let current = std::fs::read_to_string(&self.path).unwrap_or_default();
         let result = std::fs::read_to_string(&source)
             .map_err(|error| tr_args("transfer.cant_read", &[("error", &error)]))

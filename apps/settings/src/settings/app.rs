@@ -400,7 +400,21 @@ impl App for Settings {
             changed = true;
         }
         if let Some(report) = self.import.finish() {
-            self.imported(report);
+            if let Some(report) = report {
+                self.imported(report);
+            }
+            // 取消了也要重画：导入按钮从「导入中」恢复可点
+            changed = true;
+        }
+        // Windows 上「导入短语 / 导入设置」的弹框在后台线程，选完在这里接续（取消也恢复界面）
+        #[cfg(windows)]
+        if let Some(outcome) = self.pick.finish() {
+            if let Some((pick, path)) = outcome {
+                match pick {
+                    crate::jobs::pick::Pick::Phrases => self.merge_phrases(path),
+                    crate::jobs::pick::Pick::Config => self.merge_config(path),
+                }
+            }
             changed = true;
         }
         if let Some(outcome) = self.export.finish() {
