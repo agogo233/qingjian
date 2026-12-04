@@ -34,9 +34,8 @@ impl ImportJob {
         self.running
     }
 
-    /// 弹出文件选择窗口；没选就算了。Windows 上弹框放后台线程，选中后由 [`Self::finish`] 接续。
-    /// Windows 上弹框与转换一并放后台线程并绑主窗口句柄（[`ParentWindow`]），避开 `WndProc`
-    /// 里同步弹模态对话框引发的卡死；结果由 [`Self::finish`] 在主线程接。
+    /// 弹出文件选择窗口；没选就算了。Windows 上弹框与转换一并放后台线程并绑主窗口句柄
+    /// （[`ParentWindow`]），避开 `WndProc` 里同步弹模态对话框引发的卡死；选中或取消后由 [`Self::finish`] 接续。
     pub fn start(
         &mut self,
         kind: Kind,
