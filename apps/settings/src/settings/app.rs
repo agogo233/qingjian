@@ -400,8 +400,10 @@ impl App for Settings {
             changed = true;
         }
         if let Some(report) = self.import.finish() {
-            if let Some(report) = report {
-                self.imported(report);
+            match report {
+                Some(report) => self.imported(report),
+                // 用户取消：清掉「正在导入…」，按钮已由 finish 复位
+                None => self.notice = None,
             }
             // 取消了也要重画：导入按钮从「导入中」恢复可点
             changed = true;
