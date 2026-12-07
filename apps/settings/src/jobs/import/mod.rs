@@ -1,5 +1,6 @@
 //! 导入词库、码表：转换放后台线程（大的 Rime 词库要转好几秒，不冻主线程）；Windows 上连同选文件
-//! 弹框一并放后台线程并绑主窗口句柄（[`ParentWindow`]），避开 `WndProc` 模态重入卡死。转完叫醒窗口。
+//! 弹框一并放后台线程，避开 `WndProc` 模态重入卡死。弹框不挂主窗口（主窗口被自绘标题栏改过消息
+//! 处理，挂上去系统对话框弹不出来），独立弹出。转完叫醒窗口。
 //! 词库只有一个入口：第二列是形码编码的（五笔词库）自动改存成形码词库，跟方案的码表合用。
 
 mod report;
@@ -34,8 +35,9 @@ impl ImportJob {
         self.running
     }
 
-    /// 弹出文件选择窗口；没选就算了。Windows 上弹框与转换一并放后台线程并绑主窗口句柄
-    /// （[`ParentWindow`]），避开 `WndProc` 里同步弹模态对话框引发的卡死；选中或取消后由 [`Self::finish`] 接续。
+    /// 弹出文件选择窗口；没选就算了。Windows 上弹框与转换一并放后台线程，避开 `WndProc` 里同步
+    /// 弹模态对话框引发的卡死；弹框独立弹出、不挂主窗口（同 [`dialog`] 注释）。选中或取消后由
+    /// [`Self::finish`] 接续。
     pub fn start(
         &mut self,
         kind: Kind,
@@ -52,10 +54,30 @@ impl ImportJob {
             let result = Arc::clone(&self.result);
             let parent = parent.cloned();
             std::thread::spawn(move || {
-                let outcome = dialog(kind, parent.as_ref())
-                    .add_filter(tr("import.all_files"), &["*"])
-                    .pick_files()
-                    .map(|sources| run(kind, &sources, &dir, &words_dir, &code));
+                // 无论弹框还是转换 panic，都把结果落回去并叫醒窗口：按钮不能永远停在「导入中…」。
+                let outcome =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                        let started = std::time::Instant::now();
+                        let outcome = dialog(kind, parent.as_ref())
+                            .add_filter(tr("import.all_files"), &["*"])
+                            .pick_files()
+                            .map(|sources| run(kind, &sources, &dir, &words_dir, &code));
+                        tracing::info!(
+                            elapsed_ms = started.elapsed().as_millis() as u64,
+                            picked = outcome.is_some(),
+                            "导入: 后台选文件对话框返回"
+                        );
+                        outcome
+                    }))
+                    .unwrap_or_else(|payload| {
+                        let detail = payload
+                            .downcast_ref::<&str>()
+                            .copied()
+                            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                            .unwrap_or("未知 panic");
+                        tracing::error!(?kind, detail, "导入: 后台弹框/转换线程 panic");
+                        None
+                    });
                 if let Ok(mut slot) = result.lock() {
                     *slot = Some(outcome);
                 }
@@ -97,11 +119,18 @@ impl ImportJob {
     }
 }
 
-/// 按导入类型配好文件对话框（筛选、标题），并挂到主窗口下。
+/// 按导入类型配好文件对话框（筛选、标题）。Windows 上不挂主窗口（主窗口被自绘标题栏改过消息
+/// 处理，挂上去系统对话框弹不出来），独立弹出；其他平台挂到主窗口下。
 fn dialog(kind: Kind, parent: Option<&ParentWindow>) -> rfd::FileDialog {
+    #[cfg(not(windows))]
     let base = match parent {
         Some(parent) => rfd::FileDialog::new().set_parent(parent),
         None => rfd::FileDialog::new(),
+    };
+    #[cfg(windows)]
+    let base = {
+        let _ = parent;
+        rfd::FileDialog::new()
     };
     match kind {
         Kind::Dictionary | Kind::CodeWords => base

@@ -214,13 +214,19 @@ impl Vocabulary {
             "vocabulary.file_name",
             &[("date", &self.today), ("extension", &format.extension())],
         );
+        // Windows 上不挂主窗口（同 settings::file_dialog：挂上去系统对话框弹不出来），独立弹出；
+        // Windows 下不再对 `dialog` 再赋值，压掉 unused_mut。
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut dialog = rfd::FileDialog::new()
             .set_title(tr("vocabulary.export_title"))
             .set_file_name(&name)
             .add_filter(format.label(), &[format.extension()]);
+        #[cfg(not(windows))]
         if let Some(parent) = parent {
             dialog = dialog.set_parent(parent);
         }
+        #[cfg(windows)]
+        let _ = parent;
         let Some(target) = dialog.save_file() else {
             return Ok(None);
         };

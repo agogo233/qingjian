@@ -103,7 +103,7 @@ impl Settings {
     }
 
     /// 选一个导出的短语文件（或「文字、Tab、输入码」一行一条的文本），短语并进现有的；同码同文本的不重复加。
-    /// Windows 上弹框放后台线程（绑定主窗口句柄），选完在 `App::wake` 里接续 [`Self::merge_phrases`]。
+    /// Windows 上弹框放后台线程（独立弹出、不挂主窗口），选完在 `App::wake` 里接续 [`Self::merge_phrases`]。
     pub(super) fn import_phrases(&mut self) {
         #[cfg(windows)]
         {

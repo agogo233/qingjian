@@ -254,12 +254,21 @@ impl Settings {
         .with_fields()
     }
 
-    /// 新建一个挂在设置主窗口下的系统文件对话框。
+    /// 新建一个系统文件对话框。Windows 上不挂主窗口：主窗口被自绘标题栏改过消息处理，挂上去
+    /// 系统对话框弹不出来（导入导出全都不弹），改独立弹出；其他平台维持挂主窗口。
     pub(super) fn file_dialog(&self) -> rfd::FileDialog {
-        let dialog = rfd::FileDialog::new();
-        match &self.window {
-            Some(window) => dialog.set_parent(window),
-            None => dialog,
+        #[cfg(not(windows))]
+        {
+            let dialog = rfd::FileDialog::new();
+            match &self.window {
+                Some(window) => dialog.set_parent(window),
+                None => dialog,
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = &self.window;
+            rfd::FileDialog::new()
         }
     }
 
