@@ -4506,6 +4506,7 @@ dependencies = [
  "qingjian-render",
  "qingjian-translate",
  "qingjian-update",
+ "qingjian-windows-tsf",
  "serde_json",
  "thiserror 2.0.21",
  "toml_edit",
