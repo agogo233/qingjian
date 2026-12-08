@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 qingjian-core.workspace = true
 qingjian-platform.workspace = true
+tracing.workspace = true
 # 系统界面宿主里的进程内候选窗自己用 GDI 画（`com::candidates::paint`），不链渲染库：
 # 这个 DLL 会被加载进每个应用进程，带上整套渲染库不划算。
 thiserror.workspace = true

@@ -172,6 +172,9 @@ fn read_preload() -> Vec<String> {
     };
     let mut numbered: Vec<(usize, String)> = key
         .values()
+        .ok()
+        .into_iter()
+        .flatten()
         .filter(|(_, value)| value.ty() == Type::String)
         .map(|(name, value)| (name.parse::<usize>().unwrap_or(usize::MAX), wide_string(&value)))
         .filter(|(_, hkl)| !hkl.is_empty())
@@ -186,6 +189,9 @@ fn write_preload(hkls: &[String]) -> windows::core::Result<()> {
     // 先收名字再删：枚举中途改键会打乱迭代
     let stale: Vec<String> = key
         .values()
+        .ok()
+        .into_iter()
+        .flatten()
         .map(|(name, _)| name)
         .filter(|name| !(1..=hkls.len()).any(|slot| &slot.to_string() == name))
         .collect();

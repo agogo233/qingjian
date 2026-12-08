@@ -4549,6 +4549,7 @@ dependencies = [
  "qingjian-platform",
  "qingjian-windows-server",
  "thiserror 2.0.21",
+ "tracing",
  "windows",
  "windows-core 0.62.2",
  "windows-registry",
