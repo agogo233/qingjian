@@ -51,6 +51,7 @@ windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
     # 中英文页的「Ctrl + Space（系统）」
     "Win32_UI_Input_Ime",
     "Win32_UI_Input_KeyboardAndMouse",

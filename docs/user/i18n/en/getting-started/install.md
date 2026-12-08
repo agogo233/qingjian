@@ -45,6 +45,8 @@ The installer doesn't need this: every installation registers it again.
 
 After installing:
 
+- The installer makes Qingjian the system default input method: it's selected every time you sign in, no manual switching. If you don't want that, turn off 设置 → 输入 → 默认输入法 → 开机后设为默认输入法 (Settings → Input → Default input method → Use Qingjian after sign-in); then Qingjian never touches the system default.
+  The sign-in password screen, system permission prompts and the like still use system input; that's a Windows restriction. Apps that remember which input method they last used only use Qingjian for newly opened windows.
 - The taskbar shows whether you're currently in 中 (Chinese) or 英 (English); you can also open a floating status bar on the desktop, see [Chinese and English](../input/english-mode.md#Floating-status-bar-(Windows)).
 - Settings are in "青简设置" (Qingjian Settings) in the Start menu, or the ⚙ on the floating status bar.
 - Before you start, choose a learning language under 设置 → 候选 → 译文 (Settings → Candidates → Gloss).

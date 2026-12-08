@@ -287,6 +287,10 @@ pub struct GeneralConfig {
 
     /// 是否在菜单栏显示「中 / 英」状态项（`NSStatusItem`）。缺省开；只有 macOS 用。
     pub menubar_indicator: bool,
+
+    /// 开机（登录）后把青简设为默认输入法：青简已装好而系统默认不是它时自动设过去。缺省开。
+    /// 关掉后青简不再改动系统默认输入法（用户自己在系统设置里选的保持不变）。只有 Windows 用。
+    pub set_default_ime: bool,
 }
 
 /// 界面语言跟随系统的配置写法。
@@ -369,6 +373,7 @@ impl Default for GeneralConfig {
             learning: true,
             system_text_replacements: true,
             menubar_indicator: true,
+            set_default_ime: true,
         }
     }
 }

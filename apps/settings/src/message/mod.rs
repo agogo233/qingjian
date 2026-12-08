@@ -84,6 +84,8 @@ pub enum Message {
     /// 表达式、问字两个模式键之一换成这个字母（撞了就对调）。
     ModeKey(&'static str, char),
     CheckUpdate,
+    /// 「输入」页的「立即设为默认输入法」：拉起 Server 的同名子命令等结果。
+    SetDefaultIme,
     /// 实验功能里下载这个模型（模型清单里的 id；失败后的「重试」也是它）。
     DownloadModel(String),
     /// 「词库」页从词库仓库取可下载的词库清单（失败后的「重试」也是它）。

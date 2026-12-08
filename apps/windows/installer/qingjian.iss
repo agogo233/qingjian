@@ -64,7 +64,7 @@ Name: "chs"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 [Messages]
 ; 完成页：DLL 会装进每个应用进程，装之前就开着的应用要用新版必须重启（见文件头「升级」）。
 ; 这是最容易被误解成「设置/新版没生效」的一点，所以放在完成页明说。
-FinishedLabel=安装完成。请注销后重新登录（或重启电脑），青简才会在所有应用里生效。%n%n不方便注销的话，先关掉再重新打开要打字的应用也可以。
+FinishedLabel=安装完成。%n%n青简已被设为默认输入法；不想自动切，去「设置 → 输入 → 默认输入法」关掉。%n%n请注销后重新登录（或重启电脑），青简才会在所有应用里生效。%n%n不方便注销的话，先关掉再重新打开要打字的应用也可以。
 
 [Dirs]
 ; 输入法图标所在目录：regsvr32 在这里写单色图标，之后各用户的 Server 跟着任务栏深浅改写，所以放开给普通用户写
@@ -334,9 +334,19 @@ end;
 
 { 卸载同理：[UninstallRun] 杀 Server 之前先改名，旧版 DLL 拉不起它，文件才删得掉。 }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ErrorCode: Integer;
 begin
   if CurUninstallStep = usUninstall then
+  begin
+    { 把青简从系统默认输入法的启动列表里清掉：要在反注册输入法之前（子命令还要青简的身份）；
+      以原用户身份跑；失败不阻塞卸载。旧版 Server 不认识这个参数会当普通启动，多半也不留下残留；无害。 }
+    if FileExists(ExpandConstant('{app}\qingjian-server.exe')) then
+      ShellExecAsOriginalUser(
+        '', ExpandConstant('{app}\qingjian-server.exe'), '--remove-default-ime', '',
+        SW_HIDE, ewWaitUntilTerminated, ErrorCode);
     RetireServerExe;
+  end;
 end;
 
 { 装完在完成页点 Finish 后立即起一次 Server。
@@ -348,7 +358,14 @@ var
 begin
   Result := True;
   if (CurPageID = wpFinished) and (not WizardSilent) then
+  begin
     ShellExecAsOriginalUser(
       '', ExpandConstant('{app}\qingjian-server.exe'), '', '',
       SW_SHOWNORMAL, ewNoWait, ErrorCode);
+    { 装完把青简设为系统默认输入法；以原用户身份跑，写进当前用户的系统设置；失败不阻塞安装，
+      Server 登录兜底会再试，设置里也能手动「立即设为默认」。 }
+    ShellExecAsOriginalUser(
+      '', ExpandConstant('{app}\qingjian-server.exe'), '--set-default-ime', '',
+      SW_HIDE, ewNoWait, ErrorCode);
+  end;
 end;

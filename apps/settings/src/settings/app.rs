@@ -51,6 +51,7 @@ impl App for Settings {
                 | Message::VocabularyExport(_)
                 | Message::ImportPhrases
                 | Message::ExportPhrases
+                | Message::SetDefaultIme
         ) {
             self.notice = None;
         }
@@ -194,6 +195,16 @@ impl App for Settings {
                     ));
                 }
             }
+            #[cfg(windows)]
+            Message::SetDefaultIme => {
+                let notice = match crate::system::default_ime::set_default() {
+                    Ok(()) => tr("input.set_default_done").to_owned(),
+                    Err(error) => error,
+                };
+                self.notice = Some(("default-ime", notice));
+            }
+            #[cfg(not(windows))]
+            Message::SetDefaultIme => {}
             Message::DownloadModel(id) => {
                 let target = self.model_index.entry(&id).and_then(|entry| entry.target());
                 let started = match target {

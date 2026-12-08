@@ -392,6 +392,9 @@ learning = true
 system_text_replacements = true
 # 在菜单栏显示「中 / 英」状态项；false 时隐藏，仍可从系统输入源菜单打开设置；只有 macOS 用
 menubar_indicator = true
+# 开机后把青简设为默认输入法：青简已装好而系统默认不是它时自动设过去，省得每次开机再手切一次。
+# 关掉后青简不再改动系统默认输入法，你自己在系统设置里选的保持不变；只有 Windows 用
+set_default_ime = true
 
 # 自定义短语示例：取消下面各行注释后启用；同一个输入码下按权重从高到低排在普通候选前面。
 # [[custom_phrases]]

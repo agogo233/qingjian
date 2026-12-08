@@ -1,5 +1,9 @@
 //! Server 进程入口：读配置、装配 Engine、在命名管道上服务 TSF DLL。逻辑在库部分，这里只装配与启动。
 //! release 编成 GUI 子系统（登录自启静默跑，日志走文件）；debug 保留控制台看 stderr。
+//!
+//! 两个一次性子命令（不装配 Engine、不占单实例）：`--set-default-ime` 把青简设为系统默认输入法
+//!（安装完成页与设置程序的按钮调它，用户身份运行才写得到当前用户的系统设置）、`--remove-default-ime`
+//! 把启动列表里青简的条目删掉（卸载清理）。
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod panic_log;
@@ -163,6 +167,12 @@ fn attach_parent_console() {}
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
+    // 一次性子命令：不动 Engine、不管单实例，做完就退（安装完成页 / 设置按钮 / 卸载清理走它们）
+    match arguments.next().as_deref() {
+        Some("--set-default-ime") => return default_ime_task(true),
+        Some("--remove-default-ime") => return default_ime_task(false),
+        _ => {}
+    }
     if arguments.next().as_deref() == Some(qingjian_render::preview::FLAG) {
         return ExitCode::from(u8::try_from(theme_preview(arguments.next())).unwrap_or(1));
     }
@@ -356,9 +366,37 @@ fn main() -> ExitCode {
         tracing::info!(mb, "process working set");
     }
 
+    // 登录兜底：开机后把青简设为系统默认输入法（配置开关，已经是默认或没登记输入法时不动；失败只记日志）
+    #[cfg(windows)]
+    qingjian_tsf::default_ime::ensure(config.general.set_default_ime);
+
     let code = serve(router);
     tracing::info!(pid = std::process::id(), ?code, "Server process stopped");
     code
+}
+
+/// `--set-default-ime` / `--remove-default-ime`：跑完子命令就退出（成功 0、失败 1），
+/// 调用方看退出码给提示。以用户身份运行才对：admin 身份跑会写错用户的系统设置。
+#[cfg(windows)]
+fn default_ime_task(set: bool) -> ExitCode {
+    let result = if set {
+        qingjian_tsf::default_ime::set()
+    } else {
+        qingjian_tsf::default_ime::remove()
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn default_ime_task(set: bool) -> ExitCode {
+    let _ = set;
+    ExitCode::FAILURE
 }
 
 /// 当前进程的工作集（MB），启动后记一条，方便对内存账。

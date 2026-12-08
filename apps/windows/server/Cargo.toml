@@ -18,6 +18,8 @@ embed-manifest.workspace = true
 [dependencies]
 qingjian-core.workspace = true
 arboard.workspace = true
+# 登录兜底与 `--set-default-ime`：把青简设为系统默认输入法（DLL 壳侧实现，与注册同一处）
+qingjian-windows-tsf = { path = "../tsf" }
 qingjian-dictionary.workspace = true
 qingjian-learning.workspace = true
 qingjian-lm.workspace = true

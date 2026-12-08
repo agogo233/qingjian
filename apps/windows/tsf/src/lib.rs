@@ -5,10 +5,13 @@
 //!
 //! - [`client`]：引擎层，连 Server 的管道客户端，平台无关部分可脱离 Windows 端到端测。
 //! - `com`（`cfg(windows)`）：COM 入口、TSF 接口实现、编辑会话 / 组句、云联想轮询、自注册。
+//! - [`default_ime`]（`cfg(windows)`）：把青简设为系统默认输入法（登录后开机即用），Server 的 `--set-default-ime` 与登录兜底用它。
 
 pub mod client;
 #[cfg(windows)]
 mod com;
+#[cfg(windows)]
+pub mod default_ime;
 pub mod error;
 
 pub use error::ClientError;

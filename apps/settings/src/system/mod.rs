@@ -3,6 +3,8 @@
 pub mod action;
 pub mod fonts;
 #[cfg(windows)]
+pub mod default_ime;
+#[cfg(windows)]
 pub mod hotkey;
 pub mod paths;
 #[cfg(windows)]

@@ -91,11 +91,13 @@ pub enum Feature {
     Pronounce,
     /// 组句时取高亮候选第一个 / 最后一个字的快捷键。
     PickChar,
+    /// 开机后把青简设为系统默认输入法（输入页的开关与「立即设为默认」）。
+    DefaultIme,
 }
 
 impl Feature {
     #[cfg(test)]
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::AuxCode,
         Self::Schemes,
         Self::AutoPhrase,
@@ -139,6 +141,7 @@ impl Feature {
         Self::VerticalReverseAbove,
         Self::Pronounce,
         Self::PickChar,
+        Self::DefaultIme,
     ];
 
     /// 当前平台显示这一项。
@@ -217,6 +220,8 @@ impl Feature {
             Self::CandidateFontWeight => [Todo, Yes, No],
             Self::VerticalReverseAbove => [Todo, Yes, No],
             Self::PairPunctuation => [Todo, Yes, Todo],
+            // 开机默认输入法是 Windows 的机制；macOS 没有「默认输入法」概念
+            Self::DefaultIme => [No, Yes, No],
         }
     }
 
@@ -267,6 +272,7 @@ impl Feature {
             Self::PairPunctuation => "成对符号自动补全",
             Self::Pronounce => "发音（朗读高亮的候选）",
             Self::PickChar => "以词定字快捷键",
+            Self::DefaultIme => "开机后设为默认输入法",
         }
     }
 
@@ -329,6 +335,7 @@ impl Feature {
             Self::CandidateFontWeight => &[(PageId::Appearance, "appearance.candidate_weight")],
             Self::VerticalReverseAbove => &[(PageId::Appearance, "appearance.reverse_above")],
             Self::VClipboardArg => &[(PageId::Shortcuts, "shortcuts.v_clipboard_cb")],
+            Self::DefaultIme => &[(PageId::Input, "input.set_default_ime")],
             Self::PairPunctuation => &[
                 (PageId::Language, "language.pair_punctuation"),
                 (PageId::Language, "language.english_pair_punctuation"),

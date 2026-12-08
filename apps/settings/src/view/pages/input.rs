@@ -3,7 +3,7 @@
 use bamboo_slip::taffy::LengthPercentage;
 use bamboo_slip::taffy::{Dimension, FlexDirection, FlexWrap, NodeId, Rect, Size, Style};
 use bamboo_slip::{
-    Branch, Checkbox, RenderError, SettingRow, TextField, Ui, Visual, group, section_title,
+    Branch, Button, Checkbox, RenderError, SettingRow, TextField, Ui, Visual, group, section_title,
 };
 use qingjian_core::FuzzyRules;
 use qingjian_platform::{KeyHintMode, Scheme, code_schemes, code_tables};
@@ -141,6 +141,23 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
 
     if Feature::AuxCode.here() {
         out.extend(aux_code(ui, page)?);
+    }
+    if Feature::DefaultIme.here() {
+        out.push(section_title(ui, theme, tr("input.section_default_ime"))?);
+        let enabled = toggle_info(
+            ui,
+            page,
+            tr("input.set_default_ime"),
+            Some(tr("input.set_default_ime_info")),
+            ("general", "set_default_ime"),
+            general.set_default_ime,
+            false,
+        )?;
+        let button = Button::new(tr("input.set_default_now"))
+            .build(ui, theme, "set-default-ime", Message::SetDefaultIme)?;
+        let notice_row =
+            with_notice(ui, page, SettingRow::new(tr("input.set_default_title")).control(button), "default-ime")?;
+        out.push(group(ui, theme, &[enabled, notice_row])?);
     }
     Ok(out)
 }
