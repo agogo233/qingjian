@@ -125,13 +125,13 @@ fn make_default(tip: &str) -> Result<(), String> {
     let module = unsafe { LoadLibraryExW(w!("input.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
         .map_err(|_| "加载 input.dll 失败".to_owned())?;
     let install: Option<InstallLayoutOrTip> =
-        // SAFETY: 导出名固定，来自系统 DLL。
+        // SAFETY: 导出名固定，来自系统 DLL；FARPROC 与目标原型同为裸函数指针，签名照系统导出的原型
         unsafe { GetProcAddress(module, s!("InstallLayoutOrTip")) }
-            .map(|farproc| farproc as InstallLayoutOrTip);
+            .map(|farproc| unsafe { std::mem::transmute::<_, InstallLayoutOrTip>(farproc) });
     let set_default: Option<SetDefaultLayoutOrTip> =
         // SAFETY: 同上。
         unsafe { GetProcAddress(module, s!("SetDefaultLayoutOrTip")) }
-            .map(|farproc| farproc as SetDefaultLayoutOrTip);
+            .map(|farproc| unsafe { std::mem::transmute::<_, SetDefaultLayoutOrTip>(farproc) });
     let wide = wide_z(tip);
     let result = match (install, set_default) {
         (Some(install), Some(set_default)) => (|| {
@@ -173,9 +173,9 @@ fn set_override_via_api(wide: &[u16]) -> bool {
         return false;
     };
     let set: Option<SetInputMethodOverride> =
-        // SAFETY: 导出名固定，来自系统 DLL。
+        // SAFETY: 导出名固定，来自系统 DLL；FARPROC 与目标原型同为裸函数指针，签名照系统导出的原型
         unsafe { GetProcAddress(module, s!("SetInputMethodOverride")) }
-            .map(|farproc| farproc as SetInputMethodOverride);
+            .map(|farproc| unsafe { std::mem::transmute::<_, SetInputMethodOverride>(farproc) });
     let applied = set.is_some_and(|set| {
         // SAFETY: 传以 0 结尾的标识串（空串同样是合法输入）。
         unsafe { set(PCWSTR(wide.as_ptr())) }.is_ok()
