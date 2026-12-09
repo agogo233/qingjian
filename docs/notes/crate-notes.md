@@ -666,17 +666,26 @@ PKG_CONFIG_PATH="$onig" PKG_CONFIG_ALLOW_CROSS=1 RUSTONIG_SYSTEM_LIBONIG=1 \
 
 ## apps/windows
 
-默认输入法（`tsf/src/default_ime.rs`）：把青简放进用户输入法启动列表（注册表 `Keyboard Layout\Preload`）的第一项，
-再 `ITfInputProcessorProfileMgr::ActivateProfile` 切当前会话（`LoadKeyboardLayoutW` 那套只管传统键盘布局，TSF 文本服务不走那条路）；身份（HKL）每次向 TSF `GetProfile` 现查（卸载重装后系统可能重新分配），不写死。
-重排按当前顺序号值名先删后按序重写；写坏的非数字名 / 空条目顺带清理。失败只记日志，不阻塞 Server。
-Server `qingjian-server.exe --set-default-ime` / `--remove-default-ime`：一次性子命令，在单实例检查之前做完即退、退出码 0 / 1，
-**必须以当前用户身份跑**（admin 身份写的是提权者的 HKCU）；主启动路径在 Server ready 后 `ensure(config.general.set_default_ime)`——
-`[general] set_default_ime`（缺省开，只有 Windows 用）；已经是默认 / 没登记输入法 / 开关关着三种情况不动，
-「用户自己改走，下次登录会被改回」是有意的语义，关开关则不再改动系统默认。设置程序「输入」页有开关与「立即设为默认」
-（起 Server `--set-default-ime` 等退出码）。安装器完成页 `ShellExecAsOriginalUser` 跑 `--set-default-ime`；
-卸载在反注册前先跑 `--remove-default-ime`。边界：UAC / 安全桌面、密码框、系统弹窗不加载第三方输入法；
-Windows「为不同窗口使用不同输入法」开着时每个窗口独立记忆，默认只作用于新窗口。开机 = 登录后第一个窗口，不改登录界面的输入法。
-`ITfInputProcessorProfileMgr`（windows crate 0.62 绑定里没有）上没有 `SetDefaultProfile`，只有激活与查询，所以走 Preload；
+默认输入法（`tsf/src/default_ime.rs`）：Windows 8+ 上 TSF 输入法的「默认」由两处决定——「替代默认输入法」覆盖
+（`HKCU\Control Panel\International\User Profile` 的 `InputMethodOverride` 值，系统设置与
+`Set-WinDefaultInputMethodOverride` 写的都是它）和用户语言列表里输入法的排序（同一键各语言子键下、
+值名为输入法串的 DWORD 数据）。登录时覆盖优先于列表序。写法三件套：input.dll 的 `SetDefaultLayoutOrTip`
+（MSDN 文档化导出）设默认输入项；青简还不在输入法列表时先 `InstallLayoutOrTip`（`ILOT_DEFPROFILE`）加进去
+并设默认（全新机器装完即默认的完整闭环）；再经 bcp47langs.dll 的 `SetInputMethodOverride` 写覆盖——
+虎符输入法用户实锤「仅靠列表首位，重启后默认可能不是自家输入法」，覆盖对新会话一律生效。会话内另用
+`ActivateProfile` 切换（`LoadKeyboardLayoutW` 那套只管传统键盘布局）。
+第一版曾把青简身份写进 `Keyboard Layout\Preload`——纯 TSF 文本服务的死路：`GetProfile` 对文本服务返回的
+HKL 恒为 NULL（MSDN），写进去的是空身份 `00000000`，该键也只管传统键盘布局；现 set / remove 顺手清掉旧残留。
+青简的标识串是 `0804:{CLSID}{Profile}`（`InstallLayoutOrTip` 格式，CLSID 与 Profile 直拼）。「已是默认」
+判定从严：先看覆盖、空则看首个语言里青简是否排第一；宁可误否（登录兜底幂等重设），不可误是（跳过设置，
+重启又不是默认了）。Server `qingjian-server.exe --set-default-ime` / `--remove-default-ime`：一次性子命令，
+在单实例检查之前做完即退、退出码 0 / 1，**必须以当前用户身份跑**（admin 身份写的是提权者的 HKCU）；
+主启动路径在 Server ready 后 `ensure(config.general.set_default_ime)`——`[general] set_default_ime`
+（缺省开，只有 Windows 用）；「用户自己改走，下次登录会被改回」是有意的语义，关开关则不再改动系统默认。
+设置程序「输入」页有开关与「立即设为默认」（起 Server `--set-default-ime` 等退出码）。安装器完成页
+`ShellExecAsOriginalUser` 跑 `--set-default-ime`；卸载在反注册前先跑 `--remove-default-ime`（清覆盖与旧残留）。
+边界：UAC / 安全桌面、密码框、系统弹窗不加载第三方输入法；Windows「为不同窗口使用不同输入法」开着时
+每个窗口独立记忆，默认只作用于新窗口。开机 = 登录后第一个窗口，不改登录界面的输入法。
 macOS 没有「默认输入法」概念，这套只做 Windows。
 
 候选窗 `ui::candidates::CandidateWindow::show` 每次更新内容后用 `SetWindowPos(HWND_TOPMOST)` 重新升到置顶序列首位，并保留 `SWP_NOACTIVATE`；Windows 搜索页后弹出的置顶窗口可能盖住较早创建的候选窗。
