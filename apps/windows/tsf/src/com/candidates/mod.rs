@@ -17,18 +17,20 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
-use windows::Win32::Security::{GetTokenInformation, TokenAppContainerSid};
+use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetCurrentProcess, GetCurrentProcessId, IsImmersiveProcess, OpenProcess, OpenProcessToken,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowThreadProcessId,
-    HTCLIENT, HTTRANSPARENT, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, SW_HIDE, SW_SHOWNA, ShowWindow,
-    WHEEL_DELTA, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCHITTEST, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GA_ROOT, GetAncestor, GetClassNameW,
+    GetCursorPos, GetWindowThreadProcessId, HTCLIENT, HTTRANSPARENT, IDC_ARROW, LoadCursorW,
+    MA_NOACTIVATE, SW_HIDE, SW_SHOWNA, ShowWindow, WHEEL_DELTA, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEWHEEL, WM_NCHITTEST, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_POPUP,
 };
 use windows::core::{PCWSTR, Result, w};
 
@@ -96,9 +98,12 @@ impl Style {
     }
 }
 
-/// 宿主是不是「Server 自绘窗会被盖住」的那类进程：AppContainer（商店应用）或沉浸式 Shell 进程。
+/// 宿主是不是「Server 自绘窗会被盖住」的那类进程：沉浸式（UWP / 商店应用）或沉浸式 Shell 进程。
 ///
-/// 按窗口所在进程判：先看令牌里有没有 AppContainer SID，再看进程名是否命中白名单。
+/// 判据是 `IsImmersiveProcess` 加 Shell 进程名白名单，**不**把 AppContainer 当充分条件——散装 exe
+/// 手动跑进 AppContainer 的桌面程序（WPS 等）仍是普通 z-band，Server 的置顶分层窗盖得住。
+/// 万一 `IsImmersiveProcess` 漏判，再用 UWP 窗口类（CoreWindow / ApplicationFrameWindow）兜底，
+/// 免得真 UWP 被推回 Server 自绘、候选窗被盖住完全不可见。
 /// 结果按 hwnd 缓存（组句期间每键都会问一次，`OpenProcess` 不必每键都跑）。
 pub(crate) fn immersive_host(hwnd: u64) -> bool {
     static CACHE: Mutex<Option<HashMap<u64, bool>>> = Mutex::new(None);
@@ -120,18 +125,50 @@ pub(crate) fn immersive_host(hwnd: u64) -> bool {
     immersive
 }
 
+/// 宿主类型：决定候选窗由谁画。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostKind {
+    /// 开始菜单 / 任务栏搜索等沉浸式 Shell 进程：Server 窗会被盖住。
+    Shell,
+    /// 沉浸式（UWP / 商店应用）进程。
+    Immersive,
+    /// 普通桌面程序，含手动跑进 AppContainer 的散装程序（WPS 等）。
+    Desktop,
+}
+
+impl HostKind {
+    /// 是不是需要在本进程里画候选窗。
+    fn needs_in_process(self) -> bool {
+        matches!(self, Self::Shell | Self::Immersive)
+    }
+}
+
+/// 判定策略（纯函数，便于测试）：Shell 白名单优先；否则沉浸式进程或 UWP 窗口都算沉浸式宿主。
+fn host_kind(name: &str, immersive: bool, uwp_window: bool) -> HostKind {
+    if is_shell_process(name) {
+        HostKind::Shell
+    } else if immersive || uwp_window {
+        HostKind::Immersive
+    } else {
+        HostKind::Desktop
+    }
+}
+
 fn classify(hwnd: u64) -> bool {
+    // 窗口类不依赖进程句柄：先算出来，拿不到进程信息时也能兜住真 UWP。
+    let uwp_window = is_uwp_surface(hwnd);
+
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(HWND(hwnd as _), Some(&mut pid)) };
     if pid == 0 {
-        return false;
+        return uwp_window;
     }
     let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
     else {
-        return false;
+        return uwp_window;
     };
 
-    // 进程名（小写）：AppContainer 与 Shell 白名单两条都用它记日志。
+    // 进程名（小写）：Shell 白名单用，日志也用它。
     let mut buf = [0u16; 512];
     let mut size = buf.len() as u32;
     let named = unsafe {
@@ -153,31 +190,55 @@ fn classify(hwnd: u64) -> bool {
         String::new()
     };
 
-    // 1) AppContainer SID：商店应用等 UWP 宿主。
-    let mut len = 0u32;
-    let _ = unsafe {
-        GetTokenInformation(
-            process,
-            TokenAppContainerSid,
-            None::<*mut core::ffi::c_void>,
-            0,
-            &mut len,
-        )
+    // 宿主就是当前进程（DLL 加载进应用进程）。用自己的伪句柄，免得受限句柄影响判定。
+    let token_process = unsafe {
+        if pid == GetCurrentProcessId() {
+            GetCurrentProcess()
+        } else {
+            process
+        }
     };
-    let _ = unsafe { windows::Win32::Foundation::CloseHandle(process) };
-    if len > 0 {
-        log(&format!(
-            "candidate host classified app={name} kind=appcontainer"
-        ));
-        return true;
-    }
+    let immersive = unsafe { IsImmersiveProcess(token_process) }.is_ok();
 
-    // 2) 进程名：开始屏幕 / 搜索框等 immersive Shell 进程不是 AppContainer。
-    if is_shell_process(&name) {
-        log(&format!("candidate host classified app={name} kind=shell"));
-        return true;
-    }
-    false
+    // AppContainer 只作诊断：散装 exe 手动进 AppContainer（WPS 等）不是沉浸式，Server 窗能盖过它。
+    // 注意 `GetTokenInformation` 要令牌句柄，不是进程句柄。
+    let mut token = HANDLE::default();
+    let appcontainer = unsafe { OpenProcessToken(token_process, TOKEN_QUERY, &mut token) }.is_ok()
+        && {
+            let mut value = 0u32;
+            let mut len = 0u32;
+            let queried = unsafe {
+                GetTokenInformation(
+                    token,
+                    TokenIsAppContainer,
+                    Some((&raw mut value).cast()),
+                    core::mem::size_of::<u32>() as u32,
+                    &mut len,
+                )
+            };
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(token) };
+            queried.is_ok() && value != 0
+        };
+    let _ = unsafe { windows::Win32::Foundation::CloseHandle(process) };
+
+    let kind = host_kind(&name, immersive, uwp_window);
+    log(&format!(
+        "candidate host classified app={name} kind={kind:?} appcontainer={appcontainer} immersive={immersive} uwp_window={uwp_window}"
+    ));
+    kind.needs_in_process()
+}
+
+/// 窗口本身或顶层祖先是不是 UWP 表面：`Windows.UI.Core.CoreWindow` / `ApplicationFrameWindow`。
+fn is_uwp_surface(hwnd: u64) -> bool {
+    let hwnd = HWND(hwnd as _);
+    class_is(hwnd, "Windows.UI.Core.CoreWindow")
+        || class_is(unsafe { GetAncestor(hwnd, GA_ROOT) }, "ApplicationFrameWindow")
+}
+
+fn class_is(hwnd: HWND, expected: &str) -> bool {
+    let mut buf = [0u16; 64];
+    let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+    usize::try_from(len).is_ok_and(|len| String::from_utf16_lossy(&buf[..len]) == expected)
 }
 
 /// 候选窗此刻的点击状态：命中区（内容区像素）、窗口左上角的屏幕坐标、回 Server 的会话客户端。

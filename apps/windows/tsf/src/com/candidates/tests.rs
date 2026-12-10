@@ -1,4 +1,4 @@
-use super::{CandidateWindow, Style, is_shell_process};
+use super::{CandidateWindow, HostKind, Style, host_kind, is_shell_process};
 use qingjian_platform::protocol::InputSettings;
 use windows::Win32::Foundation::RECT as WinRect;
 use windows::core::w;
@@ -10,6 +10,46 @@ fn shells_are_matched_by_exact_lowercase_name() {
     assert!(!is_shell_process("explorer.exe"));
     // 大小写不匹配是调用方的事：`classify` 先转小写，这里不做模糊匹配，免得把 `searchhost.exe.bak` 之类算进去。
     assert!(!is_shell_process("SearchHost.exe"));
+}
+
+/// WPS 这类散装 exe 手动跑进 AppContainer 的桌面程序：不是沉浸式，Server 的置顶窗盖得住，仍由 Server 自绘。
+#[test]
+fn scattered_appcontainer_desktop_program_is_not_immersive() {
+    assert_eq!(host_kind("wps.exe", false, false), HostKind::Desktop);
+    assert_eq!(host_kind("notepad.exe", false, false), HostKind::Desktop);
+}
+
+/// 开始菜单 / 任务栏搜索这些 Shell 进程走白名单，仍在本进程里画候选窗。
+#[test]
+fn shells_are_immersive_hosts() {
+    assert_eq!(host_kind("searchhost.exe", false, false), HostKind::Shell);
+    assert_eq!(host_kind("textinputhost.exe", false, false), HostKind::Shell);
+}
+
+/// 沉浸式进程或 UWP 窗口类任一命中都算沉浸式；后者是 `IsImmersiveProcess` 漏判时的兜底。
+#[test]
+fn uwp_is_detected_by_process_or_window_class() {
+    assert_eq!(host_kind("someapp.exe", true, false), HostKind::Immersive);
+    assert_eq!(host_kind("someapp.exe", false, true), HostKind::Immersive);
+}
+
+#[test]
+fn ordinary_desktop_app_is_not_immersive() {
+    assert_eq!(host_kind("explorer.exe", false, false), HostKind::Desktop);
+}
+
+/// Shell 白名单优先级最高：同时命中沉浸式/窗口类也仍按 Shell。
+#[test]
+fn shell_wins_over_other_signals() {
+    assert_eq!(host_kind("searchhost.exe", true, true), HostKind::Shell);
+}
+
+/// 只有 Shell / 沉浸式宿主走进程内候选窗；普通桌面程序留给 Server 自绘。
+#[test]
+fn only_shell_and_immersive_use_the_in_process_window() {
+    assert!(HostKind::Shell.needs_in_process());
+    assert!(HostKind::Immersive.needs_in_process());
+    assert!(!HostKind::Desktop.needs_in_process());
 }
 
 #[test]
