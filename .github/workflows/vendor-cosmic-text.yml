@@ -3,7 +3,8 @@
 # 不再访问私有远程、不依赖那份缓存、不需要团队授权。
 #
 # 关键：前两步（checkout + 与 win-build 相同的 toolchain）让 Swatinem/rust-cache 命中 win-build 那份
-# 含 cosmic-text checkout 的缓存；cargo fetch --locked --offline 只用缓存、绝不联网（无授权也能成）。
+# 含 cosmic-text checkout 的缓存；恢复后 ~/.cargo/git/checkouts/cosmic-text-* 直接可用（无需 cargo fetch：
+# fetch 要解析整个 workspace 的依赖，win-build 缓存没覆盖从未编过的 crate，--offline 下会缺索引）。
 # 全部改动（vendor + Cargo.toml + Cargo.lock）在同一个 commit 提交，main 上不存在中间态。
 #
 # 手动触发（Actions 页 Run workflow / 本仓库 API dispatch）。重跑幂等：无变化则跳过提交。
@@ -39,10 +40,7 @@ jobs:
         with:
           save-if: false
 
-      # 只用缓存解析全部依赖，绝不访问 cosmic-text 远程；缓存缺任何一件即失败（无 push，main 无损）
-      - name: Resolve dependencies offline
-        run: cargo fetch --locked --offline
-
+      # 缓存恢复后 ~/.cargo/git/checkouts/cosmic-text-* 就在（win-build 编过它）；直接定位复制，无需 cargo fetch
       - name: Extract cosmic-text checkout from cache
         shell: pwsh
         run: |
@@ -51,7 +49,7 @@ jobs:
           $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
           $checkouts = Join-Path $cargoHome 'git\checkouts'
           $nameDir = Get-ChildItem -Path $checkouts -Directory -Filter 'cosmic-text-*' | Select-Object -First 1
-          if (-not $nameDir) { throw "缓存里没有 cosmic-text checkout（$checkouts）——缓存 key 未命中或已失效" }
+          if (-not $nameDir) { throw "缓存里没有 cosmic-text checkout（$checkouts）——缓存 git 部分未恢复或已失效" }
           $revDir = Get-ChildItem -Path $nameDir.FullName -Directory -Filter '9cf0d65a*' | Select-Object -First 1
           if (-not $revDir) { throw "cosmic-text checkout 里没有 rev 9cf0d65a*（有：$((Get-ChildItem $nameDir.FullName -Directory).Name -join ', ')）" }
           $dest = Join-Path $repo 'vendor\cosmic-text'
@@ -81,15 +79,11 @@ jobs:
           $after = Get-Content $toml -Raw
           if ($after -notmatch 'cosmic-text = \{ path = "vendor/cosmic-text" \}') { throw 'Cargo.toml patch 替换失败' }
 
-      # 把 lock 里 cosmic-text 的 source 从 git 改成 path；优先离线（缓存索引齐备），失败退回在线（已无 git 依赖，只碰 crates.io）
+      # 在线解析：crates.io 公共可达；cosmic-text 已是 path 源，不会再访问私有 git fork
       - name: Update lockfile
         shell: pwsh
         run: |
-          cargo update -p cosmic-text --offline
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host '离线 update 失败，退回在线（无 git 依赖，仅 crates.io）' -ForegroundColor Yellow
-            cargo update -p cosmic-text
-          }
+          cargo update -p cosmic-text
           if ($LASTEXITCODE -ne 0) { throw 'cargo update -p cosmic-text 失败' }
 
       # diff 门禁：只允许预期文件；打印 lock diff 供复核（重点看 cosmic-text source 是否相对可移植格式）
