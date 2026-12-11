@@ -134,7 +134,7 @@ pub fn import_files(learning_dir: &Path, records_dir: &Path, source: &Path) -> I
         }
         let parent = target.parent().unwrap();
         match std::fs::create_dir_all(parent).and_then(|()| std::fs::copy(&path, &target)) {
-            Ok(()) => report.imported.push(name.to_string()),
+            Ok(_) => report.imported.push(name.to_string()),
             Err(error) => {
                 tracing::warn!(target = %target.display(), %error, "导入的学习文件写不进");
                 report.skipped.push(name.to_string());
