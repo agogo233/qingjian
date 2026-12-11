@@ -20,7 +20,9 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
-  vendor:
+  # job 名必须与 win-build 的 windows-build 一致：Swatinem/rust-cache 的 key 含 job 名，
+  # 不同名会 miss 掉那份含 cosmic-text checkout 的缓存
+  windows-build:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
