@@ -1,0 +1,115 @@
+# 把 qingjian-team/cosmic-text 私有 fork（opsz 补丁，rev 9cf0d65a）的源码从 win-build 的 rust-cache 里提取，
+# 固定进仓库 vendor/cosmic-text，并把 [patch.crates-io] 从 git 改为 path、Cargo.lock 同步——构建自此自包含：
+# 不再访问私有远程、不依赖那份缓存、不需要团队授权。
+#
+# 关键：前两步（checkout + 与 win-build 相同的 toolchain）让 Swatinem/rust-cache 命中 win-build 那份
+# 含 cosmic-text checkout 的缓存；cargo fetch --locked --offline 只用缓存、绝不联网（无授权也能成）。
+# 全部改动（vendor + Cargo.toml + Cargo.lock）在同一个 commit 提交，main 上不存在中间态。
+#
+# 手动触发（Actions 页 Run workflow / 本仓库 API dispatch）。重跑幂等：无变化则跳过提交。
+# 后续 fork rev 更新：本仓库缓存里没有新 rev，需另走公开 fork（A1）/PAT/上游协助；上游合并 opsz 后按 Cargo.toml 注释删 patch 回 crates.io。
+name: vendor-cosmic-text
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PYTHONUTF8: '1'
+
+jobs:
+  vendor:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 与 win-build 完全一致，保证 rust-cache key 命中（含 cosmic-text checkout 的那份）
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+          targets: i686-pc-windows-msvc
+
+      # 只恢复不保存：防止按新 lock（path 源）存一份不含 cosmic-text git checkout 的缓存
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+
+      # 只用缓存解析全部依赖，绝不访问 cosmic-text 远程；缓存缺任何一件即失败（无 push，main 无损）
+      - name: Resolve dependencies offline
+        run: cargo fetch --locked --offline
+
+      - name: Extract cosmic-text checkout from cache
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = (Get-Location).Path
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          $checkouts = Join-Path $cargoHome 'git\checkouts'
+          $nameDir = Get-ChildItem -Path $checkouts -Directory -Filter 'cosmic-text-*' | Select-Object -First 1
+          if (-not $nameDir) { throw "缓存里没有 cosmic-text checkout（$checkouts）——缓存 key 未命中或已失效" }
+          $revDir = Get-ChildItem -Path $nameDir.FullName -Directory -Filter '9cf0d65a*' | Select-Object -First 1
+          if (-not $revDir) { throw "cosmic-text checkout 里没有 rev 9cf0d65a*（有：$((Get-ChildItem $nameDir.FullName -Directory).Name -join ', ')）" }
+          $dest = Join-Path $repo 'vendor\cosmic-text'
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          New-Item -ItemType Directory -Path (Join-Path $repo 'vendor') -Force | Out-Null
+          Copy-Item (Join-Path $revDir.FullName '*') $dest -Recurse -Force
+          Remove-Item (Join-Path $dest '.git') -Recurse -Force -ErrorAction SilentlyContinue
+          # 门禁：version 与 LICENSE 必须对
+          $toml = Get-Content (Join-Path $dest 'Cargo.toml') -Raw
+          if ($toml -notmatch 'version\s*=\s*"0\.19\.0"') { throw "vendor/cosmic-text/Cargo.toml 不是 0.19.0" }
+          if (-not (Test-Path (Join-Path $dest 'LICENSE'))) { throw 'vendor/cosmic-text 缺 LICENSE' }
+          $size = (Get-ChildItem $dest -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1MB
+          Write-Host "vendor/cosmic-text 就绪：{0:N2} MB" -f $size
+
+      # 把 [patch.crates-io] 的 cosmic-text 从 git 改为 path（精确替换那一行）
+      - name: Rewrite patch to path
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toml = 'Cargo.toml'
+          $content = Get-Content $toml -Raw
+          $old = 'cosmic-text = { git = "https://github.com/qingjian-team/cosmic-text", rev = "9cf0d65a5e4db381e34907103326673386096be3" }'
+          $new = 'cosmic-text = { path = "vendor/cosmic-text" }'
+          if ($content -notmatch [regex]::Escape($old)) { throw "Cargo.toml 里没找到 git patch 行（可能已被改过）" }
+          $content = $content.Replace($old, $new)
+          Set-Content -Path $toml -Value $content -Encoding UTF8
+          $after = Get-Content $toml -Raw
+          if ($after -notmatch 'cosmic-text = \{ path = "vendor/cosmic-text" \}') { throw 'Cargo.toml patch 替换失败' }
+
+      # 把 lock 里 cosmic-text 的 source 从 git 改成 path；优先离线（缓存索引齐备），失败退回在线（已无 git 依赖，只碰 crates.io）
+      - name: Update lockfile
+        shell: pwsh
+        run: |
+          cargo update -p cosmic-text --offline
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '离线 update 失败，退回在线（无 git 依赖，仅 crates.io）' -ForegroundColor Yellow
+            cargo update -p cosmic-text
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'cargo update -p cosmic-text 失败' }
+
+      # diff 门禁：只允许预期文件；打印 lock diff 供复核（重点看 cosmic-text source 是否相对可移植格式）
+      - name: Review changes
+        shell: pwsh
+        run: |
+          $allowed = @('Cargo.toml', 'Cargo.lock') | ForEach-Object { " $_ " }
+          $changed = git status --porcelain
+          $bad = $changed | Where-Object { $_ -notmatch '^\?\?' -and $allowed -notcontains ($_ -replace '^..', ' ' -replace '\s.*$', '' -replace '^ ', ' ' -replace '^', ' ') }
+          Write-Host "changed files:`n$changed"
+          git diff -- Cargo.lock | Select-Object -First 60
+          if ($changed -match '^\s*[AM]\s+(?!vendor/cosmic-text/|Cargo\.toml$|Cargo\.lock$)') { throw '改动超出预期文件范围' }
+
+      - name: Commit and push
+        shell: pwsh
+        run: |
+          git config user.name 'qingjian-ci'
+          git config user.email 'ci@qingjian.app'
+          git add vendor/cosmic-text Cargo.toml Cargo.lock
+          if (git diff --cached --quiet) {
+            Write-Host '无变化，跳过提交'
+          } else {
+            git commit -m 'chore(deps): vendor cosmic-text fork (opsz) as path dependency'
+            git push origin HEAD:"${{ github.ref_name }}"
+          }
