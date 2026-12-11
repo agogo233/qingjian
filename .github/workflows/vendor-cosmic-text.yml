@@ -55,7 +55,8 @@ jobs:
           $dest = Join-Path $repo 'vendor\cosmic-text'
           if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
           New-Item -ItemType Directory -Path (Join-Path $repo 'vendor') -Force | Out-Null
-          Copy-Item (Join-Path $revDir.FullName '*') $dest -Recurse -Force
+          # 复制整个 revDir 目录并改名为 cosmic-text（$dest 不能预先存在，否则 Copy-Item 递归冲突）
+          Copy-Item -Path $revDir.FullName -Destination $dest -Recurse -Force
           Remove-Item (Join-Path $dest '.git') -Recurse -Force -ErrorAction SilentlyContinue
           # 门禁：version 与 LICENSE 必须对
           $toml = Get-Content (Join-Path $dest 'Cargo.toml') -Raw
