@@ -65,7 +65,7 @@ jobs:
           if (-not $licenses) { throw "vendor/cosmic-text 缺许可证文件（根文件：$((Get-ChildItem $dest -File).Name -join ', ')）" }
           Write-Host "许可证：$($licenses.Name -join ', ')"
           $size = (Get-ChildItem $dest -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1MB
-          Write-Host "vendor/cosmic-text 就绪：{0:N2} MB" -f $size
+          Write-Host ("vendor/cosmic-text 就绪：{0:N2} MB" -f $size)
 
       # 把 [patch.crates-io] 的 cosmic-text 从 git 改为 path（精确替换那一行）
       - name: Rewrite patch to path
