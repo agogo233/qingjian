@@ -773,7 +773,7 @@ imported = "Importiert; die bisherige Konfiguration liegt als {file} im selben O
 
 [learning]
 import_title = "Lernfortschritt importieren"
-file_filter = "Lernfortschritt-Archiv",
+file_filter = "Lernfortschritt-Archiv"
 confirm_import = "Importieren überschreibt die aktuellen Daten (vorher automatisch gesichert); nochmal klicken, um die Datei zu wählen"
 cant_read_zip = "Datei kann nicht gelesen werden: {error}"
 bad_zip = "Kein gültiges zip-Archiv: {error}"
