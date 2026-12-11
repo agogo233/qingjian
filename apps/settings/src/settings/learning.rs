@@ -180,7 +180,7 @@ fn write_zip(target: &std::path::Path, files: &[(String, PathBuf)]) -> Result<()
     let out = std::fs::File::create(target).map_err(|error| tr_args("learning.cant_write", &[("error", &error)]))?;
     let mut writer = zip::ZipWriter::new(out);
     for (name, source) in files {
-        let source = std::fs::File::open(source)
+        let mut source = std::fs::File::open(source)
             .map_err(|error| tr_args("learning.cant_read", &[("error", &error)]))?;
         writer
             .start_file(name, zip::write::SimpleFileOptions::default())
