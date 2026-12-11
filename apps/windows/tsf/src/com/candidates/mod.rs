@@ -100,10 +100,10 @@ impl Style {
 
 /// 宿主是不是「Server 自绘窗会被盖住」的那类进程：沉浸式（UWP / 商店应用）或沉浸式 Shell 进程。
 ///
-/// 判据是 `IsImmersiveProcess` 加 Shell 进程名白名单，**不**把 AppContainer 当充分条件——散装 exe
-/// 手动跑进 AppContainer 的桌面程序（WPS 等）仍是普通 z-band，Server 的置顶分层窗盖得住。
-/// 万一 `IsImmersiveProcess` 漏判，再用 UWP 窗口类（CoreWindow / ApplicationFrameWindow）兜底，
-/// 免得真 UWP 被推回 Server 自绘、候选窗被盖住完全不可见。
+/// 判据是 Shell 进程名白名单加 UWP 窗口类（CoreWindow / ApplicationFrameWindow），**不**把
+/// AppContainer 当充分条件——散装 exe 手动跑进 AppContainer 的桌面程序（WPS 等）仍是普通
+/// z-band，Server 的置顶分层窗盖得住。`IsImmersiveProcess` 只写进日志作诊断，不作判定：
+/// 它对 explorer 等普通桌面宿主会误报 true，据此走进程内会让这些场景退化成内置默认皮肤。
 /// 结果按 hwnd 缓存（组句期间每键都会问一次，`OpenProcess` 不必每键都跑）。
 pub(crate) fn immersive_host(hwnd: u64) -> bool {
     static CACHE: Mutex<Option<HashMap<u64, bool>>> = Mutex::new(None);
@@ -130,7 +130,7 @@ pub(crate) fn immersive_host(hwnd: u64) -> bool {
 enum HostKind {
     /// 开始菜单 / 任务栏搜索等沉浸式 Shell 进程：Server 窗会被盖住。
     Shell,
-    /// 沉浸式（UWP / 商店应用）进程。
+    /// 非 Shell 的 UWP / 商店应用表面（按 UWP 窗口类识别）。
     Immersive,
     /// 普通桌面程序，含手动跑进 AppContainer 的散装程序（WPS 等）。
     Desktop,
@@ -143,11 +143,14 @@ impl HostKind {
     }
 }
 
-/// 判定策略（纯函数，便于测试）：Shell 白名单优先；否则沉浸式进程或 UWP 窗口都算沉浸式宿主。
-fn host_kind(name: &str, immersive: bool, uwp_window: bool) -> HostKind {
+/// 判定策略（纯函数，便于测试）：Shell 白名单优先；否则只有 UWP 窗口类命中才算沉浸式宿主。
+///
+/// 不再用 `IsImmersiveProcess` 判定——它对 explorer 等普通桌面宿主会误报 true，那些 z-band
+/// 正常、Server 置顶窗盖得住，该走 Server 自绘、跟主题；它只留作日志诊断。
+fn host_kind(name: &str, uwp_window: bool) -> HostKind {
     if is_shell_process(name) {
         HostKind::Shell
-    } else if immersive || uwp_window {
+    } else if uwp_window {
         HostKind::Immersive
     } else {
         HostKind::Desktop
@@ -198,6 +201,7 @@ fn classify(hwnd: u64) -> bool {
             process
         }
     };
+    // 只作诊断：`IsImmersiveProcess` 对 explorer 等普通桌面宿主会误报 true，不参与上面的判定。
     let immersive = unsafe { IsImmersiveProcess(token_process) }.is_ok();
 
     // AppContainer 只作诊断：散装 exe 手动进 AppContainer（WPS 等）不是沉浸式，Server 窗能盖过它。
@@ -221,7 +225,7 @@ fn classify(hwnd: u64) -> bool {
         };
     let _ = unsafe { windows::Win32::Foundation::CloseHandle(process) };
 
-    let kind = host_kind(&name, immersive, uwp_window);
+    let kind = host_kind(&name, uwp_window);
     log(&format!(
         "candidate host classified app={name} kind={kind:?} appcontainer={appcontainer} immersive={immersive} uwp_window={uwp_window}"
     ));

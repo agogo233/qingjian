@@ -12,36 +12,38 @@ fn shells_are_matched_by_exact_lowercase_name() {
     assert!(!is_shell_process("SearchHost.exe"));
 }
 
-/// WPS 这类散装 exe 手动跑进 AppContainer 的桌面程序：不是沉浸式，Server 的置顶窗盖得住，仍由 Server 自绘。
+/// WPS 这类散装 exe 手动跑进 AppContainer 的桌面程序：非 Shell、非 UWP 窗口类，仍由 Server 自绘、跟主题。
 #[test]
 fn scattered_appcontainer_desktop_program_is_not_immersive() {
-    assert_eq!(host_kind("wps.exe", false, false), HostKind::Desktop);
-    assert_eq!(host_kind("notepad.exe", false, false), HostKind::Desktop);
+    assert_eq!(host_kind("wps.exe", false), HostKind::Desktop);
+    assert_eq!(host_kind("notepad.exe", false), HostKind::Desktop);
 }
 
 /// 开始菜单 / 任务栏搜索这些 Shell 进程走白名单，仍在本进程里画候选窗。
 #[test]
 fn shells_are_immersive_hosts() {
-    assert_eq!(host_kind("searchhost.exe", false, false), HostKind::Shell);
-    assert_eq!(host_kind("textinputhost.exe", false, false), HostKind::Shell);
+    assert_eq!(host_kind("searchhost.exe", false), HostKind::Shell);
+    assert_eq!(host_kind("textinputhost.exe", false), HostKind::Shell);
 }
 
-/// 沉浸式进程或 UWP 窗口类任一命中都算沉浸式；后者是 `IsImmersiveProcess` 漏判时的兜底。
+/// 只有 UWP 窗口类命中才算沉浸式宿主；`IsImmersiveProcess` 不再参与判定（对 explorer 等会误报）。
 #[test]
-fn uwp_is_detected_by_process_or_window_class() {
-    assert_eq!(host_kind("someapp.exe", true, false), HostKind::Immersive);
-    assert_eq!(host_kind("someapp.exe", false, true), HostKind::Immersive);
+fn uwp_window_class_marks_immersive_host() {
+    assert_eq!(host_kind("someapp.exe", true), HostKind::Immersive);
+    assert_eq!(host_kind("someapp.exe", false), HostKind::Desktop);
 }
 
+/// explorer 等普通桌面宿主：本机实测 `IsImmersiveProcess` 会误报 true，但判定只看 Shell 白名单
+/// 与 UWP 窗口类，故仍归 Desktop、走 Server 自绘、跟主题——修「文件管理器出默认皮肤」的护栏。
 #[test]
-fn ordinary_desktop_app_is_not_immersive() {
-    assert_eq!(host_kind("explorer.exe", false, false), HostKind::Desktop);
+fn explorer_stays_desktop_despite_immersive_process_flag() {
+    assert_eq!(host_kind("explorer.exe", false), HostKind::Desktop);
 }
 
-/// Shell 白名单优先级最高：同时命中沉浸式/窗口类也仍按 Shell。
+/// Shell 白名单优先级最高：命中 UWP 窗口类也仍按 Shell。
 #[test]
 fn shell_wins_over_other_signals() {
-    assert_eq!(host_kind("searchhost.exe", true, true), HostKind::Shell);
+    assert_eq!(host_kind("searchhost.exe", true), HostKind::Shell);
 }
 
 /// 只有 Shell / 沉浸式宿主走进程内候选窗；普通桌面程序留给 Server 自绘。
