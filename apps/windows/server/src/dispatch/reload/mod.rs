@@ -179,14 +179,21 @@ impl Router {
         }
         // 设置页下载装上（或更新了）释义表：英→中表与配置里的学习语言都按新文件重装
         let glossaries = reload.dirs.glossary_snapshot();
-        if glossaries != reload.glossary_files {
+        let glossaries_changed = glossaries != reload.glossary_files;
+        if glossaries_changed {
             reload.glossary_files = glossaries;
-            self.reload_glossaries();
         }
         // 学习数据被外部改了（设置程序导入）：丢未落盘的增量、按文件重读各表
         let learning = reload.dirs.learning_snapshot();
-        if learning != reload.learning_files {
+        let learning_changed = learning != reload.learning_files;
+        if learning_changed {
             reload.learning_files = learning;
+        }
+        // reload 的借用到此为止；下面两个整份重装是 &mut self，放到最后一次用 reload 之后才不冲突
+        if glossaries_changed {
+            self.reload_glossaries();
+        }
+        if learning_changed {
             self.reload_learning_data();
         }
         // 用户主题文件改了：戳变了设置就不等，UI 线程重读主题当场换上（边改主题边看效果）
