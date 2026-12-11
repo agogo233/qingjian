@@ -50,8 +50,8 @@ jobs:
           $checkouts = Join-Path $cargoHome 'git\checkouts'
           $nameDir = Get-ChildItem -Path $checkouts -Directory -Filter 'cosmic-text-*' | Select-Object -First 1
           if (-not $nameDir) { throw "缓存里没有 cosmic-text checkout（$checkouts）——缓存 git 部分未恢复或已失效" }
-          $revDir = Get-ChildItem -Path $nameDir.FullName -Directory -Filter '9cf0d65a*' | Select-Object -First 1
-          if (-not $revDir) { throw "cosmic-text checkout 里没有 rev 9cf0d65a*（有：$((Get-ChildItem $nameDir.FullName -Directory).Name -join ', ')）" }
+          $revDir = Get-ChildItem -Path $nameDir.FullName -Directory -Filter '9cf0d65*' | Select-Object -First 1
+          if (-not $revDir) { throw "cosmic-text checkout 里没有 rev 9cf0d65*（有：$((Get-ChildItem $nameDir.FullName -Directory).Name -join ', ')）" }
           $dest = Join-Path $repo 'vendor\cosmic-text'
           if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
           New-Item -ItemType Directory -Path (Join-Path $repo 'vendor') -Force | Out-Null
