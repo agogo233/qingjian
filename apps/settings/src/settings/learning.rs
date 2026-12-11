@@ -102,7 +102,10 @@ fn import_learning_data(package: &std::path::Path) -> Result<String, String> {
     let staging = std::env::temp_dir().join(format!(
         "qingjian-learning-import-{}-{}",
         std::process::id(),
-        jiff::ZonedDateTime::now()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or_default()
     ));
     std::fs::create_dir_all(&staging)
         .map_err(|error| tr_args("learning.cant_write", &[("error", &error)]))?;
@@ -132,6 +135,14 @@ fn import_learning_data(package: &std::path::Path) -> Result<String, String> {
             continue;
         }
         if import_area(&name).is_none() {
+            continue;
+        }
+        // 白名单名字里仍可能夹带 Windows 文件名非法字符（如 `user-glossary-a:b.tsv`），
+        // 命中就跳过，免得 File::create 报 os error 123 拖垮整包导入
+        if name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        {
             continue;
         }
         let mut out = std::fs::File::create(staging.join(&name))
