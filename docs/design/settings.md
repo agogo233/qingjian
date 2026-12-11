@@ -289,10 +289,13 @@ Windows 和 Linux 以前没有这一页，这次都有了。
 | 配置文件 | 在编辑器中打开 | 按钮 |
 | 配置文件 | 打开数据目录 | 按钮 |
 | 配置文件 | 导入、导出设置（说明：不含短语、密钥与状态条位置） | 两个按钮；规则在 `qingjian_platform::export_settings` / `import_settings`：导出去掉 `[[custom_phrases]]`、`predict.api_key`、`status_bar.x/y`，导入保留本机这几项、先当配置读一遍，写之前把原配置存成 `config.before-import.toml` |
+| 学习数据 | 导入、导出学习数据（说明：学过的词、顺序与组合、生词本与统计；不含设置、自定义短语与剪贴板） | 两个按钮；导出打平成 `qingjian-data-<日期>.zip` 到桌面，导入选一个 zip（安卓导出的包认得出）：清单与归位在 `qingjian_learning::export`（`export_files` / `import_area`，与安卓共用），按清单覆盖 `learning/` 与 `records/` 里的同名文件，动手前把现有数据备份成数据目录根的 `learning-data-backup-before-import.zip`（固定名、覆盖式）；包内认不出的条目（清单外、带路径层级、超 64 MB）不收，写不进去的计为跳过、结果写在那一行下面。导入是覆盖语义：输入法进程按 learning/records 的文件快照一拍内重读各表（未落盘的内存增量最多丢一个落盘间隔），安卓在导入前卸下引擎、导入后重装 |
 | 日志 | 详细日志（说明：会记下敲的内容，排查完关掉） | 开关 `general.log_level` |
 | 日志 | 打开日志目录、打包到桌面 | 两个按钮排一行，做完的结果显示在按钮下面 |
 | 输入日志 | 记录输入日志（说明：只存在这台电脑上） | 开关 `general.input_log` |
 | 输入日志 | 清空 | 按钮，第一下变成「再点一次清空」，第二下才清 |
+
+「学习数据」组的维护约定：新增一张学习表必须进 `qingjian_learning` 的导出清单（`FrequencyLearner::FILE_NAMES`、`RECORD_FILES`、`user-glossary-` 前缀），导出、导入与输入法热重读才带得上它。
 
 「复制诊断信息」要输入法进程里的运行状态（当前方案、词库加载情况等），设置程序是另一个进程拿不到，先不放；以后由输入法把诊断信息写成文件再说。
 

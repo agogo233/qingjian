@@ -1,12 +1,17 @@
 //! 「高级」页的学习数据：导出哪些文件、清空删哪些文件。不要句柄：清空前壳先关掉开着的引擎（学习数据落盘），删完再装回来，
 //! 否则内存里的旧数据会在下次落盘时写回去。
+//!
+//! 导出的清单与 PC 共用 [`qingjian_learning::export_files`]（学习数据目录全平铺在顶层，两个区传同一个目录）；
+//! 导入是它的逆操作：壳把选中的 zip 解进临时目录，[`import`] 按清单归位、覆盖同名文件。
 
 #[cfg(test)]
 mod tests;
 
 use std::path::{Path, PathBuf};
 
-use qingjian_learning::{ENCOUNTER_LOG_FILE, FrequencyLearner};
+use qingjian_learning::{
+    ImportReport, ENCOUNTER_LOG_FILE, FrequencyLearner, import_files,
+};
 
 /// 词频文件（[`crate::assemble`] 从这里读学习数据），其余各表是它同目录的侧车。
 const FREQUENCY_FILE: &str = "user.tsv";
@@ -14,22 +19,22 @@ const FREQUENCY_FILE: &str = "user.tsv";
 /// 生词本（`VocabularyBook` 的文件）。
 const VOCABULARY_FILE: &str = "user-vocab.tsv";
 
-/// 导出的文件：学习数据目录顶层的 `.tsv` 与 `.json`（输入习惯、生词本与时间线、输入统计、常用语、面板常用、个人释义表）。
-/// 剪贴板历史（`clipboard.jsonl` 与图片）可能有密码、验证码一类内容，不导出，同 PC 导出日志时抹掉密钥；导入的词库是用户手上本来就有的文件，也不带。
-/// 返回 (压缩包里的名字, 路径)，按名字排。
+/// 导出的文件（zip 里平铺的原文件名）：学习习惯各表、个人释义表、生词本与时间线、输入统计、
+/// 常用语、面板常用。剪贴板历史（`clipboard.jsonl` 与图片）可能有密码、验证码一类内容，
+/// 输入日志、AI 用量与导入的词库也不带；清单在 `qingjian_learning::export_files`。
 pub fn export_files(user_dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(user_dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<(String, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file())
-        .filter(|path| path.extension().is_some_and(|e| e == "tsv" || e == "json"))
-        .filter_map(|path| Some((path.file_name()?.to_str()?.to_owned(), path)))
-        .collect();
-    files.sort();
-    files
+    qingjian_learning::export_files(user_dir, user_dir)
+}
+
+/// 把 `source`（解压后的目录）里的学习数据按清单放进 `user_dir`，覆盖同名文件；
+/// 认不出的（清单外、带路径的、`.bak`）与超限的记进 [`ImportReport`]。壳在调用前先关掉引擎。
+pub fn import(user_dir: &Path, source: &Path) -> ImportReport {
+    import_files(user_dir, user_dir, source)
+}
+
+/// [`import`] 的结果 JSON：`{"imported":[…],"skipped":[…]}`。
+pub(crate) fn import_json(user_dir: &Path, source: &Path) -> String {
+    serde_json::to_string(&import(user_dir, source)).expect("导入结果序列化失败")
 }
 
 /// 删掉学习数据：`habits` 是输入习惯（词频、造的词、个人 n-gram、按输入串的选择、个人英文词、敲错表），

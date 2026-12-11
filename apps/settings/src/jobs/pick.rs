@@ -18,6 +18,9 @@ pub enum Pick {
 
     /// 「高级」页：并进设置。
     Config,
+
+    /// 「高级」页：从 zip 导入学习数据。
+    LearningData,
 }
 
 #[derive(Default)]
@@ -90,5 +93,9 @@ fn dialog(pick: Pick) -> rfd::FileDialog {
         Pick::Config => base
             .set_title(tr("transfer.import_title"))
             .add_filter(tr("transfer.file_filter"), &["toml"]),
+        Pick::LearningData => base.set_title(tr("learning.import_title")).add_filter(
+            tr("learning.file_filter"),
+            &["zip"],
+        ),
     }
 }

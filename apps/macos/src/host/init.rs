@@ -175,6 +175,7 @@ pub fn init(mtm: MainThreadMarker, info: &BundleInfo) -> Result<(), HostError> {
             code_word_files: Vec::new(),
             dictionary_files: Vec::new(),
             glossary_files: glossary_files(),
+            learning_files: learning_files(),
             aux_code_show: false,
             dictionary_list: Vec::new(),
             learning_language,
@@ -356,6 +357,13 @@ pub(super) fn load_english_glossary() -> Option<Glossary> {
 pub(super) fn glossary_files() -> Vec<(PathBuf, Option<std::time::SystemTime>, u64)> {
     paths::user_dirs()
         .map(|dirs| extra_dictionaries::snapshot(&dirs.downloads().join(DOWNLOADED_DIR)))
+        .unwrap_or_default()
+}
+
+/// 学习数据（`learning/` 与 `records/`）的快照，只认导入清单里的文件；设置程序导入学习数据后变，靠它发现并重读各表。
+pub(super) fn learning_files() -> Vec<(PathBuf, Option<std::time::SystemTime>, u64)> {
+    paths::user_dirs()
+        .map(|dirs| qingjian_learning::learning_snapshot(&dirs.learning(), &dirs.records()))
         .unwrap_or_default()
 }
 

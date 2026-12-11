@@ -27,6 +27,13 @@ impl Engine {
         self
     }
 
+    /// 运行时换整份学习习惯（设置程序导入学习数据后热重读）：与 [`Self::with_learner`] 同款，格子缓存一起作废。
+    /// 旧的内存状态不 flush——导入的文件才是准的，未落盘的增量（最多一个落盘间隔）让它丢掉。
+    pub fn set_learner(&mut self, learner: Box<dyn Learner>) {
+        self.learner.replace(learner);
+        self.forget_span_cache();
+    }
+
     pub fn learner(&self) -> &dyn Learner {
         self.learner.inner()
     }

@@ -6,6 +6,7 @@ mod clipboard;
 mod config;
 mod fields;
 mod library;
+mod learning;
 mod navigation;
 mod phrases;
 mod search;
@@ -85,6 +86,9 @@ pub struct Settings {
 
     /// 点过一次、等再点一次确认的动作（清空输入日志）；点了别的就作废。
     pub armed: Option<Action>,
+
+    /// 「导入学习数据」是覆盖，点过第一下、等再点一次确认；点了别的就作废。
+    pub import_learning_armed: bool,
 
     /// 配置文件读不了时的错误：这时界面按缺省值显示，每页顶上都提示，改好了重读成功就清掉。
     pub config_error: Option<String>,
@@ -223,6 +227,7 @@ impl Settings {
             menu: None,
             fonts: None,
             armed: None,
+            import_learning_armed: false,
             notice: None,
             sources_open: false,
             expanded: Vec::new(),

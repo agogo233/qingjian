@@ -71,6 +71,10 @@ pub enum Message {
     ImportConfig,
     /// 把设置存成一个文件（不含短语、密钥与状态条位置）。
     ExportConfig,
+    /// 把「学习数据」打包成 zip 存到桌面。
+    ExportLearningData,
+    /// 从 zip 导入学习数据（覆盖；第一下只是确认）。
+    ImportLearningData,
     /// 选文件导入词库或码表。
     Import(Kind),
     /// 移除用户导入的一本（文件名不含扩展名）。

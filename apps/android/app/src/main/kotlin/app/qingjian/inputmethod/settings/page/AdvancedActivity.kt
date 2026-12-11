@@ -15,9 +15,9 @@ import java.util.zip.ZipOutputStream
 import kotlin.concurrent.thread
 
 /**
- * 高级页（PC 设置程序的「高级」改成手机的样子）：不露文件路径，有「导出数据」「清空学习数据」与日志（打包、详细日志）。
- * 导出与打包日志都用系统的「存到哪里」（SAF `ACTION_CREATE_DOCUMENT`）存一个 zip，数据打包哪些文件由 Rust 侧定，
- * 日志见 [LogPack]；清空问两次。
+ * 高级页（PC 设置程序的「高级」改成手机的样子）：不露文件路径，有「导出数据」「导入数据」「清空学习数据」与日志（打包、详细日志）。
+ * 导出与打包日志都用系统的「存到哪里」（SAF `ACTION_CREATE_DOCUMENT`）存一个 zip，导入用「打开文件」选导出的包，
+ * 数据打包哪些文件由 Rust 侧定，清单三平台共用；日志见 [LogPack]；清空问两次。
  * PC 的配置文件编辑与输入日志开关不做。
  */
 class AdvancedActivity : PageActivity() {
@@ -26,10 +26,14 @@ class AdvancedActivity : PageActivity() {
     /** 正在写压缩包（后台线程），行上显示「导出中…」。 */
     private var exporting = false
 
+    /** 正在导入学习数据（后台线程）。 */
+    private var importRunning = false
+
     override fun content(): List<View> = listOf(
         ui.group(
             null,
             ui.button(R.string.export_title, R.string.export_short_note, busy = getString(R.string.export_running).takeIf { exporting }) { pickTarget() },
+            ui.button(R.string.import_title, R.string.import_short_note, busy = getString(R.string.import_running).takeIf { importRunning }) { confirmImport() },
             ui.button(R.string.clear_learning_title, R.string.clear_learning_note, danger = true) { chooseParts() },
         ),
         ui.group(
@@ -50,6 +54,59 @@ class AdvancedActivity : PageActivity() {
         startActivityForResult(intent, request)
     }
 
+    /** 导入是覆盖：先确认（会自动先备份一份），再选文件。 */
+    private fun confirmImport() {
+        Sheet.confirm(this, ui, getString(R.string.import_confirm), null, getString(R.string.import_do)) {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip")
+            startActivityForResult(intent, IMPORT_ZIP)
+        }
+    }
+
+    /** 选好的包：先备份现在的，再卸下引擎、解压导入、重新装配。 */
+    private fun doImport(uri: Uri) {
+        Engine.unloadAll()
+        backupLearning()
+        importRunning = true
+        rebuild()
+        thread(name = "qingjian-import") {
+            val n = runCatching { Engine.importLearningFiles(this, uri) }.getOrDefault(-1)
+            // 引擎装不装回来与页面在不在无关：装不回来的话进程重建前按键原样上屏
+            Engine.reloadAll()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                importRunning = false
+                rebuild()
+                when (n) {
+                    -1 -> Notice.show(this, ui, getString(R.string.import_failed), Notice.Kind.FAIL)
+                    0 -> Notice.show(this, ui, getString(R.string.import_empty))
+                    else -> Notice.show(this, ui, getString(R.string.import_done, n), Notice.Kind.OK)
+                }
+            }
+        }
+    }
+
+    /** 导入前把当前学习数据备份成固定名 zip（覆盖，与 PC 的 `learning-data-backup-before-import.zip` 同名）；写不进去不挡导入。 */
+    private fun backupLearning() {
+        val files = Engine.learningFiles(this)
+        if (files.isEmpty()) return
+        val target = java.io.File(Engine.userDir(this), "learning-data-backup-before-import.zip")
+        runCatching {
+            java.io.FileOutputStream(target).use { out ->
+                ZipOutputStream(out).use { zip ->
+                    for ((name, file) in files) {
+                        val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+                        zip.putNextEntry(ZipEntry(name).apply { time = file.lastModified() })
+                        zip.write(bytes)
+                        zip.closeEntry()
+                    }
+                }
+            }
+            AppLog.info("学习数据已备份")
+        }.onFailure { AppLog.error("学习数据备份失败: $it") }
+    }
+
     @Deprecated("Activity 的老接口，这页没有别的结果要收")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -57,6 +114,10 @@ class AdvancedActivity : PageActivity() {
         if (resultCode != RESULT_OK || target == null) return
         if (requestCode == PACK_LOGS) {
             packLogs(target)
+            return
+        }
+        if (requestCode == IMPORT_ZIP) {
+            doImport(target)
             return
         }
         if (requestCode != CREATE_ZIP) return
@@ -165,5 +226,6 @@ class AdvancedActivity : PageActivity() {
     private companion object {
         const val CREATE_ZIP = 1
         const val PACK_LOGS = 2
+        const val IMPORT_ZIP = 3
     }
 }

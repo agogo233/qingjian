@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use qingjian_platform::Config;
 
-use super::prepared::PreparedReload;
+use super::prepared::{LearningTables, PreparedReload};
 use crate::dispatch::{Router, RouterConfig};
 
 impl Router {
@@ -35,11 +35,24 @@ impl Router {
         if let Some(cloud) = prepared.cloud {
             self.reload_cloud(cloud);
         }
+        if let Some(tables) = prepared.learning_tables {
+            self.apply_learning_tables(tables);
+        }
         if !self.engine.prediction_enabled() {
             self.config.cloud_slots = 0;
         }
         prepared.state.last_check = Instant::now();
         self.reload = Some(prepared.state);
+    }
+
+    /// 学习数据被外部改了（设置程序导入）：换上后台读好的各表。未落盘的内存增量
+    /// （最多一个落盘间隔）让它丢掉，文件才是准的。
+    fn apply_learning_tables(&mut self, tables: LearningTables) {
+        self.engine.set_learner(tables.learner);
+        self.engine.set_usage_meter(tables.usage);
+        self.engine.set_panel_history(tables.panel);
+        self.engine.set_vocabulary_tracker(tables.vocabulary);
+        tracing::info!("学习数据被外部更新，学习各表已重读");
     }
 
     fn apply_config(&mut self, config: &Config) {

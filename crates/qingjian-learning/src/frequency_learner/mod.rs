@@ -277,7 +277,23 @@ impl FrequencyLearner {
         self.dirty
     }
 
-    /// 词频文件 `frequency_path` 与它同目录的各张表、侧车文件：清空或导出学习数据时按这份清单。
+    /// 学习习惯区各表的文件名（词频主表与侧车、造词、码表词、个人 n-gram、选择、英文词、敲错表、降权表）：
+    /// 导出清单（[`crate::export`]）与导入归位共用；主表名随 `frequency_path`，其余与它同目录。
+    pub const FILE_NAMES: &[&str] = &[
+        "user.tsv",
+        USER_DAYS_FILE,
+        USER_WORDS_FILE,
+        "user-code-words.tsv",
+        USER_NGRAM_FILE,
+        USER_CHOICES_FILE,
+        USER_ENGLISH_FILE,
+        USER_ENGLISH_DAYS_FILE,
+        USER_TYPOS_FILE,
+        USER_TYPOS_DAYS_FILE,
+        USER_DEMOTED_FILE,
+    ];
+
+    /// 词频文件 `frequency_path` 与它同目录的各张表、侧车文件：清空学习数据按这份清单（导出走 [`Self::FILE_NAMES`]）。
     pub fn files(frequency_path: &Path) -> Vec<PathBuf> {
         vec![
             frequency_path.to_path_buf(),

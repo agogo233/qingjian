@@ -53,6 +53,7 @@ impl Router {
             user,
             dictionary_files: Vec::new(),
             glossary_files: Vec::new(),
+            learning_files: Vec::new(),
             applied_dictionaries: config.dictionaries.clone(),
             applied_model: config.model.clone(),
             applied_predict: config.predict.clone(),
@@ -61,6 +62,7 @@ impl Router {
         reload.dictionary_files = reload.dict_snapshot();
         reload.glossary_files = reload.glossary_snapshot();
         reload.scheme_files = reload.scheme_snapshot();
+        reload.learning_files = reload.learning_snapshot();
         self.reload = Some(reload);
     }
 

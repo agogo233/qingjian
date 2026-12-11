@@ -146,11 +146,12 @@ PC 上只对实体键盘有意义的项（Shift + 字母、切换键、翻页键
 
 ## 高级
 
-PC 设置程序的「高级」页（配置文件、日志、输入日志）在手机上改成「我的 → 高级」，只有导出数据与清空学习数据，不露文件路径；配置文件编辑与输入日志开关不做。
+PC 设置程序的「高级」页（配置文件、日志、输入日志）在手机上改成「我的 → 高级」，有导出数据、导入数据与清空学习数据，不露文件路径；配置文件编辑与输入日志开关不做。
 
-- 导出：`ACTION_CREATE_DOCUMENT`（`application/zip`）让用户选位置，壳用 `ZipOutputStream` 把文件平铺写进去；打包哪些由 Rust 的 `store::learning::export_files` 定：
-  学习数据目录顶层的 `.tsv` 与 `.json`（输入习惯各表、生词本与时间线、输入统计、常用语、面板常用、个人释义表）。
-  剪贴板历史可能有密码、验证码，不带（同 PC 导出日志时抹掉密钥）；导入的词库与设置也不带。导出前 `Engine.flushAll` 让开着的引擎落盘。
+- 导出：`ACTION_CREATE_DOCUMENT`（`application/zip`）让用户选位置，壳用 `ZipOutputStream` 把文件平铺写进去；打包哪些由 Rust 的 `store::learning::export_files` 定（调 `qingjian_learning::export_files` 的共享清单）：
+  学习习惯各表、个人释义表、生词本与时间线、输入统计、常用语、面板常用。
+  剪贴板历史可能有密码、验证码，不带（同 PC 导出日志时抹掉密钥）；输入日志、AI 用量与导入的词库也不带。导出前 `Engine.flushAll` 让开着的引擎落盘。
+- 导入：`ACTION_OPEN_DOCUMENT` 选一个 zip（PC 导出的包认得出，平铺文件名与 PC 互认），确认「会覆盖（先自动备份）」后：`Engine.unloadAll` 落盘卸下开着的引擎 → 壳把 zip 顶层文件解进缓存临时目录（只收顶层、跳嵌套与 `..`）→ `store::learning::import`（`qingjian_learning::import_files`）按清单放进用户目录、覆盖同名、写前把现有数据备份成 `learning-data-backup-before-import.zip` → `Engine.reloadAll` 重装引擎。
 - 清空：先勾输入习惯（`FrequencyLearner::files` 列出的词频与各侧车表）和 / 或生词本（`user-vocab.tsv` 与 `vocab-log.tsv`，全部语言，同 PC 生词本页的「清空」），再确认一次。
   输入统计、常用语、剪贴板、词库不动（PC 也没有清它们的入口）。
 - App 与输入法同进程，引擎内存里的学习数据下次落盘会把删掉的写回去，所以 `Engine.clearLearning` 先把进程里开着的引擎（`Engine` 伴生对象里登记）落盘卸下，删文件，再重新装配；

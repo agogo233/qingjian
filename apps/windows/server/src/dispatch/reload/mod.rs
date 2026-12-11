@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use qingjian_core::{Engine, Language, NoGlossFiller, NoPredictor, NoTranslator};
+use qingjian_learning::{PanelUsage, UsageStats, VocabularyBook};
 use qingjian_platform::Config;
 use qingjian_predict::{API_USAGE_FILE, CloudGlossFiller, CloudPredictor, PredictConfig};
 
@@ -128,6 +129,7 @@ impl Router {
         let code_word_files = dirs.code_word_snapshot();
         let dictionary_files = dirs.dict_snapshot();
         let glossary_files = dirs.glossary_snapshot();
+        let learning_files = dirs.learning_snapshot();
         let updates = dirs.user.as_ref().map(|user| {
             qingjian_update::Checker::new(
                 user.cache().join(UPDATE_STATE_FILE),
@@ -147,6 +149,7 @@ impl Router {
             applied_aux_code: config.aux_code.clone(),
             dictionary_files,
             glossary_files,
+            learning_files,
             applied_language: assembly::learning_language(config),
             update: config.update.clone(),
             updates,
@@ -179,6 +182,12 @@ impl Router {
         if glossaries != reload.glossary_files {
             reload.glossary_files = glossaries;
             self.reload_glossaries();
+        }
+        // 学习数据被外部改了（设置程序导入）：丢未落盘的增量、按文件重读各表
+        let learning = reload.dirs.learning_snapshot();
+        if learning != reload.learning_files {
+            reload.learning_files = learning;
+            self.reload_learning_data();
         }
         // 用户主题文件改了：戳变了设置就不等，UI 线程重读主题当场换上（边改主题边看效果）
         if let Some(dir) = qingjian_platform::dirs::themes_dir() {
@@ -227,6 +236,26 @@ impl Router {
             }
             Err(error) => tracing::error!(%error, "配置热加载解析失败，保持原配置"),
         }
+    }
+
+    /// 学习数据被外部改了（设置程序导入）：未落盘的增量丢掉（最多一个落盘间隔），
+    /// 各表照启动装配重读一遍；个人释义表也在 `learning/` 下，按当前学习语言重换一次。
+    fn reload_learning_data(&mut self) {
+        let Some(reload) = &self.reload else {
+            return;
+        };
+        let Some(user) = reload.dirs.user.as_ref() else {
+            return;
+        };
+        self.engine
+            .set_learner(Box::new(assembly::load_learner(&user.learning())));
+        let records = user.records();
+        self.engine.set_usage_meter(Box::new(UsageStats::open(&records)));
+        self.engine.set_panel_history(Box::new(PanelUsage::open(&records)));
+        self.engine
+            .set_vocabulary_tracker(Box::new(VocabularyBook::open(records.join("user-vocab.tsv"))));
+        self.reload_glossaries();
+        tracing::info!("学习数据被外部更新，学习各表已重读");
     }
 
     /// 下载的释义表变了：英→中表重装；学习语言按当前配置重新换一次表（之前缺表没换成的这次能换上）。

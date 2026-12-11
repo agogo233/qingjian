@@ -5,12 +5,14 @@
 //! [`VocabularyBook`] 记学习语言的译词看过 / 上屏过几次（`user-vocab.tsv`，候选里标生词的依据），
 //! 连同生词本的时间线（`vocab-log.tsv`，每次上屏有学习语言说法的中文一行）；[`PanelUsage`] 记面板里的符号、表情各用了几次（`panel-usage.tsv`），排「常用」；
 //! [`ClipboardHistory`] 存剪贴板历史（`clipboard.jsonl`，图片另存在 `clipboard-images/`），[`PhraseBook`] 存常用语（`phrases.json`，带输入码的换成自定义短语）。
+//! 学习数据各平台导出、导入、跨机迁移共用同一份文件清单，见 [`export`]。
 
 #![forbid(unsafe_code)]
 
 mod clipboard;
 mod encounter_log;
 mod error;
+mod export;
 mod frequency_learner;
 mod input_log;
 mod panel_usage;
@@ -24,6 +26,10 @@ pub use clipboard::{
 };
 pub use encounter_log::{ENCOUNTER_LOG_FILE, LoggedEncounter};
 pub use error::LearningError;
+pub use export::{
+    DataArea, ImportReport, MAX_IMPORT_FILE, export_files, import_area, import_files,
+    learning_files, learning_snapshot, records_files,
+};
 pub use frequency_learner::FrequencyLearner;
 pub use input_log::InputLog;
 pub use panel_usage::{PANEL_USAGE_FILE, PanelUsage};

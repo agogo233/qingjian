@@ -205,6 +205,9 @@ mac 存在 `Session::spelling`（`Host::follow_highlight`）、Windows / Linux �
 
 ## crates/qingjian-learning
 
+- `export`（`export_files` / `import_area` / `import_files` / `learning_snapshot`）：各平台「学习数据」导出、导入、跨机迁移共用的文件清单与归位规则。导出是平铺文件名的 zip（不带目录层级）：`learning/`（词频各表 + 侧车 + 个人释义表 `user-glossary-*.tsv`）与 `records/`（生词本与时间线、输入统计、常用语 `phrases.json`、面板常用），清单在 `FrequencyLearner::FILE_NAMES` 与 `RECORD_FILES`；输入日志、剪贴板（可能含密码）、AI 用量与导入的词库不在清单里。PC 归位到 `learning/` 与 `records/`，安卓全平铺在顶层（两区传同一个目录）。导入是覆盖语义（导入前调用方先备份）；认不出的（清单外、带路径层级、超 `MAX_IMPORT_FILE` = 64 MB）进 `ImportReport.skipped`。`learning_snapshot` 只 stat 清单里的文件（原子写临时文件、`*.bak`、输入日志、AI 用量都不算），Windows / Linux Server 与 macOS 壳用它发现「设置程序导入」这类外部改动，一拍内重读各表；自己 `flush_learning` 后按落盘状态刷新快照（`ConfigReload::note_flushed` / `Host` 里刷新），不把刚写的当成外部改动。热重读丢未落盘的内存增量（最多一个落盘间隔），文件才是准的。
+- 维护约定：新增一张学习表要进 `FrequencyLearner::FILE_NAMES` 或 `RECORD_FILES`（个人释义表走 `user-glossary-` 前缀），导出、导入与热重读才带得上它。
+
 - `FrequencyLearner`：用户选择次数（`user.tsv`，带最近使用日）、按输入串记的选择（`user-choices.tsv`，词级排序里同输入串选过的优先；泛化在**记录侧**完成：
   选择除记字面键外，读音键（候选音节连写）上另记一份——`wod` / 双拼选的，换回全拼再打同样认账；单字母简拼（`g`）不泛化，
   那里翻页选词的意图太弱，带进全拼键会反过来压用户后来认真打的（`g` 选的 该 压住 `gai` 下的 改）。查询只看字面键，

@@ -323,5 +323,9 @@ impl Router {
     pub fn flush_learning(&mut self) {
         self.engine.flush_learning();
         self.last_flush = Instant::now();
+        // 落盘会改 learning/ 与 records/ 的文件：按落盘后的状态刷新快照，热重读不会把自己写的当成外部导入。
+        if let Some(reload) = &mut self.reload {
+            reload.note_flushed();
+        }
     }
 }

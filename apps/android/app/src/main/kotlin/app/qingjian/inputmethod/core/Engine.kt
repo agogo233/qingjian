@@ -305,6 +305,9 @@ class Engine(context: Context, private val onReady: () -> Unit) {
     }
 
     companion object {
+        /** 导入学习数据单文件上限，与 Rust 侧 `qingjian_learning::MAX_IMPORT_FILE` 同值。 */
+        private const val MAX_LEARNING_IMPORT_FILE: Long = 64L * 1024 * 1024
+
         /** 进程里开着的引擎（输入法服务那一个；App 与输入法同进程）。只在主线程用。 */
         private val live = mutableSetOf<Engine>()
 
@@ -322,6 +325,56 @@ class Engine(context: Context, private val onReady: () -> Unit) {
             val removed = runCatching { Native.clearLearning(userDir(context).path, habits, vocabulary) }.getOrDefault(-1)
             live.forEach(Engine::load)
             return removed
+        }
+
+        /** 卸开着的引擎（学习数据先落盘）；数据目录被外部改过（导入）前调。主线程调。 */
+        fun unloadAll() {
+            live.forEach(Engine::unload)
+        }
+
+        /** 卸过的引擎重新装配；[unloadAll] 之后调。主线程调。 */
+        fun reloadAll() {
+            live.forEach(Engine::load)
+        }
+
+        /**
+         * 导入学习数据：把 [source] zip 的顶层文件解进临时目录，交给 Rust 按清单放进用户目录（覆盖同名文件）。
+         * 返回导入的文件数；-1 出错、0 是一个都没认出。在 [unloadAll] 与 [reloadAll] 之间调，重活放后台线程。
+         */
+        fun importLearningFiles(context: Context, source: android.net.Uri): Int {
+            val staging = File(context.cacheDir, "learning-import").apply {
+                deleteRec()
+                mkdirs()
+            }
+            try {
+                val input = context.contentResolver.openInputStream(source) ?: return -1
+                input.use { stream ->
+                    java.util.zip.ZipInputStream(stream).use { zip ->
+                        var entry = zip.nextEntry
+                        while (entry != null) {
+                            if (!entry.isDirectory) {
+                                val name = entry.name.substringBeforeLast('/')
+                                // 只收顶层文件：嵌套目录、想越级的（`..` / `.`）、超 64 MB 的一律跳过，Rust 侧再按清单挡一道
+                                if (name.isNotEmpty() && name == entry.name && name != ".." && name != "." &&
+                                    entry.size <= MAX_LEARNING_IMPORT_FILE
+                                ) {
+                                    val buffer = java.io.ByteArrayOutputStream()
+                                    zip.copyTo(buffer)
+                                    File(staging, name).writeBytes(buffer.toByteArray())
+                                }
+                            }
+                            entry = zip.nextEntry
+                        }
+                    }
+                }
+                val json = Native.importLearning(userDir(context).path, staging.path) ?: return -1
+                return org.json.JSONObject(json).optJSONArray("imported")?.length() ?: -1
+            } catch (error: Exception) {
+                AppLog.error("learning import failed: $error")
+                return -1
+            } finally {
+                staging.deleteRec()
+            }
         }
 
         /** 导出数据要打包的文件：(压缩包里的名字, 文件)。 */

@@ -42,6 +42,8 @@ impl App for Settings {
             Message::Run(_)
                 | Message::ImportConfig
                 | Message::ExportConfig
+                | Message::ExportLearningData
+                | Message::ImportLearningData
                 | Message::TestCloud
                 | Message::CheckUpdate
                 | Message::DownloadModel(_)
@@ -59,6 +61,8 @@ impl App for Settings {
         if matches!(self.menu, Some(Popup::Choice(_))) && !matches!(message, Message::OpenMenu(_)) {
             self.menu = None;
         }
+        // 「再点一次导入」只认连着的两下：点了别的东西就作废
+        self.import_learning_armed &= matches!(message, Message::ImportLearningData);
         match message {
             Message::Page(page) => {
                 if page != self.page {
@@ -122,6 +126,8 @@ impl App for Settings {
             Message::ExportPhrases => self.export_phrases(),
             Message::ImportConfig => self.import_config(),
             Message::ExportConfig => self.export_config(),
+            Message::ExportLearningData => self.export_learning_data(),
+            Message::ImportLearningData => self.import_learning_data(),
             Message::Import(kind) => {
                 match self.import.start(
                     kind,
@@ -426,6 +432,7 @@ impl App for Settings {
                 match pick {
                     crate::jobs::pick::Pick::Phrases => self.merge_phrases(path),
                     crate::jobs::pick::Pick::Config => self.merge_config(path),
+                    crate::jobs::pick::Pick::LearningData => self.merge_import_learning(path),
                 }
             }
             changed = true;

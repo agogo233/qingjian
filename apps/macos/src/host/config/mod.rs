@@ -9,7 +9,7 @@ pub(super) use watch::ConfigWatch;
 use qingjian_platform::Config;
 use qingjian_render::TextSizes;
 
-use super::init::{glossary_files, glossary_path, load_english_glossary, load_glossary};
+use super::init::{glossary_files, glossary_path, learning_files, load_english_glossary, load_glossary, load_learner};
 use super::*;
 
 impl Host {
@@ -290,6 +290,40 @@ impl Host {
             self.glossary_files = glossaries;
             self.reload_glossaries();
         }
+        let learning = learning_files();
+        if learning != self.learning_files {
+            self.learning_files = learning;
+            self.reload_learning_data();
+        }
+    }
+
+    /// 学习数据被外部改了（设置程序导入）：丢未落盘的增量（最多一个落盘间隔），各表照启动装配重读；
+    /// 个人释义表也在 `learning/` 下，开着的学习语言重换一次。
+    fn reload_learning_data(&mut self) {
+        let Some(dirs) = paths::user_dirs() else {
+            return;
+        };
+        self.engine
+            .set_learner(Box::new(load_learner(&dirs.learning())));
+        let records = dirs.records();
+        let mut vocabulary = VocabularyBook::open(records.join(VOCABULARY_FILE));
+        for language in GLOSSARY_LANGUAGES {
+            if let Ok(path) = paths::resource(&format!("levels-{}.tsv", language.code()))
+                && let Ok(table) = LevelTable::from_path(&path)
+            {
+                vocabulary = vocabulary.with_levels(language, table);
+            }
+        }
+        self.engine.set_usage_meter(Box::new(UsageStats::open(&records)));
+        self.engine.set_panel_history(Box::new(PanelUsage::open(&records)));
+        self.engine
+            .set_vocabulary_tracker(Box::new(vocabulary));
+        if let Some(language) = self.learning_language {
+            if let Ok(glossary) = load_glossary(language) {
+                self.engine.set_translator(Box::new(glossary));
+            }
+        }
+        tracing::info!("学习数据被外部更新，学习各表已重读");
     }
 
     /// 下载装上（或更新了）释义表：重算有表的学习语言，英→中表与当前学习语言的表都重装。
@@ -339,6 +373,8 @@ impl Host {
         if self.last_flush.elapsed() >= LEARNING_FLUSH_INTERVAL {
             self.engine.flush_learning();
             self.last_flush = std::time::Instant::now();
+            // 落盘会改 learning/ 与 records/ 的文件：按落盘后的状态刷新快照，热重读不会把自己写的当成外部导入
+            self.learning_files = learning_files();
         }
         if let Some(updates) = &self.updates {
             updates.poll(&self.settings.config().update);

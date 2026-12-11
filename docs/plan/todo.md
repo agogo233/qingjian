@@ -29,7 +29,7 @@
 - [ ] 登录后不恢复成青简：2026-09-06 两次开机日志都显示登录后当前输入源是系统拼音 / ABC，要手动切回（进程没崩过，panic 与崩溃报告都是零；
   Caps Lock 切 ABC 的系统开关已排除）。怀疑装在 `~/Library/Input Methods` 的 ad-hoc 包每次重装签名变、登录早期枚举没认上；等签名后装 `/Library` 再看，
   或在 `--register` 之外登录时补一次 `TISSelectInputSource`
-- [ ] 卸载与重置：卸载脚本已随包（`uninstall.sh`，`--purge` 连数据删，README 有说明，2026-09-06）；还差偏好设置里的「重置学习数据」按钮、
+- [ ] 卸载与重置：卸载脚本已随包（`uninstall.sh`，`--purge` 连数据删，README 有说明，2026-09-06）；还差偏好设置里的「重置学习数据」按钮（学习数据的导出 / 导入已做：三平台共用 `qingjian_learning::export` 清单打平铺 zip，PC「高级」页与安卓「高级」页都有入口，导入靠 Server 文件快照一拍内热重读）、
   配置文件版本迁移（新增键有缺省，改名键要迁）
 - [x] 许可证定稿（2026-09-07）：GPL-3.0-or-later，`LICENSE` 全文、`Cargo.toml` `license`、「关于」页、README 一致；名字与 logo 不授权。以后引入 JMdict 要补进署名清单
 
@@ -148,7 +148,7 @@
   - ~~安装脚本按已装框架分支安装、Server 的启动策略~~：`install.sh --frontend auto` 已做，systemd 用户单元 `qingjian-server.service` 随装（`--enable-service` 顺手 enable），两个前端共用一个 Server
   - `[general] preedit` 三档在 IBus 面板下逐个真机验（它的面板能力比 fcitx5 弱），坑见 [notes/linux-bringup.md](../notes/linux-bringup.md)
 - [x] 安卓设置里加「拼写纠错」开关（`[general] spelling_correction`；2026-11-22 起 `InputOptions` 与设置页都传了，同一批把 `zero_initial_abbreviation` 也接上：`InputOptions.zeroInitialAbbreviation` → `Session::set_options`，设置页「输入 → 拼音」多一个「零声母简写」）
-- [ ] 安卓的自定义短语与设置导入导出（#746）：桌面设置程序已能导入导出短语（与配置文件同一写法的 TOML）与设置（「高级」页），安卓的短语另存在 `PhraseBook`，要在安卓设置里加同样的导入导出、读写同一种文件，两边才能互相搬
+- [ ] 安卓的自定义短语与设置导入导出（#746）：桌面设置程序已能导入导出短语（与配置文件同一写法的 TOML）与设置（「高级」页），学习数据的导出 / 导入已做（「高级」页「导出数据 / 导入数据」，与 PC 同一个 zip 清单）；安卓的短语另存在 `PhraseBook`，要在安卓设置里加短语与设置的导入导出、读写同一种文件，两边才能互相搬
 - [ ] 设置项的平台缺口（设置程序 `apps/settings/src/support/` 表里标「待实现」的项，输入法接上之前设置里不显示；测试逐条对照这里）：
   - [ ] 辅码：Linux
   - [ ] 按应用记住中英模式：Linux

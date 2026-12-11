@@ -1,7 +1,10 @@
 //! 文件扫描、配置解析、词库和方案读取都在后台完成。
 
-use qingjian_core::{Language, NoTranslator, Translator};
+use qingjian_core::{
+    Language, Learner, NoTranslator, PanelHistory, Translator, UsageMeter, VocabularyTracker,
+};
 use qingjian_dictionary::Dictionary;
+use qingjian_learning::{PanelUsage, UsageStats, VocabularyBook};
 use qingjian_platform::{Config, LocalModelConfig, PreparedScheme, SchemeSlot};
 use qingjian_predict::API_USAGE_FILE;
 
@@ -25,6 +28,16 @@ pub(super) struct PreparedReload {
     pub(super) model: Option<LocalModelConfig>,
     /// 已初始化的云服务，包括从磁盘读取的用量记录。
     pub(super) cloud: Option<CloudServices>,
+    /// 学习数据被外部改了（设置程序导入）：后台读好的各表，输入线程直接换上。
+    pub(super) learning_tables: Option<LearningTables>,
+}
+
+/// 学习数据各表的后台重读结果；未落盘的内存增量（最多一个落盘间隔）让它丢掉，文件才是准的。
+pub(super) struct LearningTables {
+    pub(super) learner: Box<dyn Learner>,
+    pub(super) usage: Box<dyn UsageMeter>,
+    pub(super) panel: Box<dyn PanelHistory>,
+    pub(super) vocabulary: Box<dyn VocabularyTracker>,
 }
 
 impl PreparedReload {
@@ -58,6 +71,18 @@ impl PreparedReload {
         let files = state.glossary_snapshot();
         let glossaries_changed = files != state.glossary_files;
         state.glossary_files = files;
+        let learning_files = state.learning_snapshot();
+        let learning = learning_files != state.learning_files;
+        state.learning_files = learning_files;
+        let learning_tables = learning.then(|| {
+            let records = state.user.records();
+            LearningTables {
+                learner: Box::new(assembly::load_learner(&state.user.learning())),
+                usage: Box::new(UsageStats::open(&records)),
+                panel: Box::new(PanelUsage::open(&records)),
+                vocabulary: Box::new(VocabularyBook::open(records.join("user-vocab.tsv"))),
+            }
+        });
         let english = glossaries_changed.then(|| {
             assembly::glossary_file(
                 &state.root,
@@ -71,7 +96,8 @@ impl PreparedReload {
             )
         });
         let language = assembly::learning_language(&state.applied_config);
-        let translator = if glossaries_changed || language != state.applied_language {
+        // 学习数据被外部改了（设置程序导入）时个人释义表（`learning/` 下）也可能变了，一并按当前学习语言重换
+        let translator = if glossaries_changed || language != state.applied_language || learning {
             Self::load_translator(language, &state)
         } else {
             None
@@ -114,6 +140,7 @@ impl PreparedReload {
             translator,
             model,
             cloud,
+            learning_tables,
         }
     }
 

@@ -1,4 +1,4 @@
-//! 按钮触发的一次性动作：打开文件或目录、打包日志、清空输入日志、打开网页。
+//! 按钮触发的一次性动作：打开文件或目录、打包日志、打包学习数据、清空输入日志、打开网页。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -106,8 +106,8 @@ pub fn open(target: &str) -> Result<(), String> {
     }
 }
 
-/// 在文件管理器里选中这个文件；做不到也无妨，zip 已经在桌面上了。
-fn reveal(path: &Path) {
+/// 在文件管理器里选中这个文件；做不到也无妨，文件已经在桌面上。
+pub(crate) fn reveal(path: &Path) {
     let path = path.to_string_lossy();
     let _ = if cfg!(windows) {
         spawn("explorer.exe", &[&format!("/select,{path}")])
@@ -217,12 +217,12 @@ fn redact_secrets(text: &str) -> String {
         .join("\n")
 }
 
-fn desktop() -> Option<PathBuf> {
+pub(crate) fn desktop() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
     Some(PathBuf::from(home).join("Desktop"))
 }
 
-fn today() -> String {
+pub(crate) fn today() -> String {
     jiff::ZonedDateTime::now().strftime("%Y-%m-%d").to_string()
 }
 

@@ -160,6 +160,23 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_learningFiles<'
     })
 }
 
+/// 导入学习数据（[`crate::store::learning::import`]）：`source_dir` 是壳解压 zip 得到的目录，
+/// 回 `{"imported":[…],"skipped":[…]}`；出错返回 null。壳调之前要先关掉开着的引擎。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_importLearning<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    user_dir: JString<'local>,
+    source_dir: JString<'local>,
+) -> jstring {
+    let Some([user_dir, source_dir]) = strings(&mut env, [&user_dir, &source_dir]) else {
+        return std::ptr::null_mut();
+    };
+    respond(&mut env, "导入学习数据", || {
+        crate::store::learning::import_json(Path::new(&user_dir), Path::new(&source_dir))
+    })
+}
+
 /// 清空学习数据（[`crate::clear_learning`]），返回删掉的文件数；出错返回 -1。壳调之前要先关掉开着的引擎。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_clearLearning<'local>(

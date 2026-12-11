@@ -249,6 +249,9 @@ internal object Native {
     /** 删掉输入习惯（[habits]）与生词本（[vocabulary]）的文件，回删掉几个，出错 -1。调之前要先卸下开着的引擎。 */
     external fun clearLearning(userDir: String, habits: Boolean, vocabulary: Boolean): Int
 
+    /** 把 [sourceDir]（解压出的目录）里的学习数据按清单放进 [userDir]，覆盖同名文件；回 {"imported":[…],"skipped":[…]}，出错 null。调之前要先卸下开着的引擎。 */
+    external fun importLearning(userDir: String, sourceDir: String): String?
+
     /** 词库页：按 [request]（`{import}` 或 `{remove}` 的 JSON，都不带只列）先导入或删除再列，回领域词库、导入的词库与一句结果；出错返回 null。 */
     external fun dictionaries(dataDir: String, userDir: String, request: String): String?
 

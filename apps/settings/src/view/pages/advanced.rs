@@ -1,4 +1,4 @@
-//! 「高级」页：配置文件与数据目录、设置的导入导出，日志，输入日志。
+//! 「高级」页：配置文件与数据目录、设置的导入导出，学习数据，日志，输入日志。
 
 use bamboo_slip::taffy::{FlexDirection, NodeId, Style};
 use bamboo_slip::{Button, RenderError, SettingRow, Ui, Visual, group, section_title};
@@ -58,6 +58,38 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
     )?;
     out.push(section_title(ui, theme, tr("advanced.section_config"))?);
     out.push(group(ui, theme, &[row, transfer])?);
+
+    let export_learning = Button::new(tr("advanced.export_learning_data")).build(
+        ui,
+        theme,
+        "export-learning-data",
+        Message::ExportLearningData,
+    )?;
+    let import_learning = Button::new(if page.settings.import_learning_armed {
+        tr("advanced.import_learning_data_confirm")
+    } else {
+        tr("advanced.import_learning_data")
+    })
+    .build(ui, theme, "import-learning-data", Message::ImportLearningData)?;
+    let learning_buttons = ui.scene().node(
+        Style {
+            flex_direction: FlexDirection::Row,
+            gap: page.gap(8.0),
+            ..Style::default()
+        },
+        Visual::Group,
+        &[export_learning, import_learning],
+    )?;
+    let learning_data = with_notice(
+        ui,
+        page,
+        SettingRow::new(tr("advanced.learning_data"))
+            .info(tr("advanced.learning_data_info"))
+            .control(learning_buttons),
+        "learning-data",
+    )?;
+    out.push(section_title(ui, theme, tr("advanced.section_learning_data"))?);
+    out.push(group(ui, theme, &[learning_data])?);
 
     let verbose = general.log_level == LogLevel::Debug;
     let next = if verbose {

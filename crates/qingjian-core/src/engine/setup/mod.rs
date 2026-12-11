@@ -760,9 +760,19 @@ impl Engine {
         self
     }
 
+    /// 运行时换面板常用记录（学习数据热重读后按导入的文件重排「常用」）。
+    pub fn set_panel_history(&mut self, history: Box<dyn PanelHistory>) {
+        self.panel_history = history;
+    }
+
     pub fn with_usage_meter(mut self, meter: Box<dyn UsageMeter>) -> Self {
         self.meter = meter;
         self
+    }
+
+    /// 运行时换输入统计（学习数据热重读后按导入的文件重新数）：旧的内存数不 flush——导入的文件才是准的。
+    pub fn set_usage_meter(&mut self, meter: Box<dyn UsageMeter>) {
+        self.meter = meter;
     }
 
     /// 上屏记不记进输入统计。壳把输入引到自己的工具框（快捷翻译的原文、常用语编辑框）时关掉：
@@ -779,6 +789,11 @@ impl Engine {
     pub fn with_vocabulary_tracker(mut self, tracker: Box<dyn VocabularyTracker>) -> Self {
         self.vocabulary = tracker;
         self
+    }
+
+    /// 运行时换生词本（学习数据热重读后按导入的文件重新记）：旧内存里的词不 flush，导入的文件为准。
+    pub fn set_vocabulary_tracker(&mut self, tracker: Box<dyn VocabularyTracker>) {
+        self.vocabulary = tracker;
     }
 
     pub fn with_gloss_filler(mut self, filler: Box<dyn GlossFiller>) -> Self {

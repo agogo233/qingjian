@@ -29,6 +29,8 @@ qingjian-format.workspace = true
 # 统计页：读输入量与词汇记录、词汇等级表
 qingjian-learning.workspace = true
 qingjian-translate.workspace = true
+# 学习数据导出、导入：zip 包读写
+zip = "9"
 # 导入时的文件选择窗口（与 Windows 旧设置程序同一个）
 rfd = "0.18"
 dotenvy.workspace = true

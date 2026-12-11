@@ -137,6 +137,10 @@ pub struct Host {
     /// 用户 `glossaries/` 的文件快照：设置页下载装上释义表不改配置，靠它发现新表并重装。
     glossary_files: Vec<(PathBuf, Option<std::time::SystemTime>, u64)>,
 
+    /// 学习数据（`learning/` 与 `records/`）的文件快照：设置程序导入学习数据不改配置，靠它发现并重读各表；
+    /// 自己落盘后刷新，别把刚写的又当成外部改动。
+    learning_files: Vec<(PathBuf, Option<std::time::SystemTime>, u64)>,
+
     /// 候选词后面带上辅码（配置 `[general] aux_code_show`）。
     pub aux_code_show: bool,
 

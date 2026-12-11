@@ -88,6 +88,17 @@ impl DataDirs {
             .flat_map(|dir| extra_dictionaries::snapshot(dir))
             .collect()
     }
+
+    /// 学习数据（`learning/` 与 `records/`）的同一份快照，只认导入清单里的文件；
+    /// 设置程序导入学习数据后靠它发现并重读各表。
+    pub(super) fn learning_snapshot(&self) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
+        self.user
+            .as_ref()
+            .map(|user| {
+                qingjian_learning::learning_snapshot(&user.learning(), &user.records())
+            })
+            .unwrap_or_default()
+    }
 }
 
 /// 热加载状态。
@@ -132,6 +143,10 @@ pub(crate) struct ConfigReload {
     /// 最近看到的下载释义表快照：设置页装上新表不改配置，靠它发现并重装。
     pub(super) glossary_files: Vec<(PathBuf, Option<SystemTime>, u64)>,
 
+    /// 最近看到的学习数据（`learning/` 与 `records/`）快照：设置程序导入学习数据后靠它发现并重读各表；
+    /// 自己落盘（`flush_learning`）后要按落盘后的状态刷新，别把刚写的外面又当成外部改动。
+    pub(super) learning_files: Vec<(PathBuf, Option<SystemTime>, u64)>,
+
     /// 当前的 `[update]`。
     pub(super) update: UpdateConfig,
 
@@ -151,5 +166,10 @@ impl ConfigReload {
         );
         tracing::info!(count = dictionaries.len(), "附加词库已热重装");
         dictionaries
+    }
+
+    /// 落盘（`flush_learning`）后按新状态刷新学习数据快照：热重读不会把自己刚写的当成外部导入。
+    pub(crate) fn note_flushed(&mut self) {
+        self.learning_files = self.dirs.learning_snapshot();
     }
 }

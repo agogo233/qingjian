@@ -111,8 +111,8 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
     Ok(engine)
 }
 
-/// 读不了就退回只在内存里学，不拿空表覆盖用户文件。
-fn load_learner(dir: &Path) -> FrequencyLearner {
+/// 读不了就退回只在内存里学，不拿空表覆盖用户文件；热加载重读学习数据也走这里。
+pub(crate) fn load_learner(dir: &Path) -> FrequencyLearner {
     let path = dir.join("user.tsv");
     match FrequencyLearner::from_path(&path) {
         Ok(learner) => learner,
