@@ -1,0 +1,50 @@
+# 把 qingjian-team/cosmic-text 私有 fork（opsz 补丁，rev 9cf0d65a）的源码固定进仓库 vendor/cosmic-text，
+# 并让 Cargo.lock 把 cosmic-text 的 source 从 git 改成 path，使构建零凭证、不依赖远程私有仓库。
+# 手动触发：Actions 页 Run workflow（选分支）。在哪个分支跑就把 vendor/Cargo.toml/Cargo.lock 推到哪个分支。
+# 前提：该仓库的 GITHUB_TOKEN 被组织授权可读 qingjian-team/cosmic-text（fork 无授权则本 job 失败，需改到上游跑）。
+# 后续 fork rev 更新：重跑本 workflow 即可；上游合并 opsz 后按 Cargo.toml 注释约定删 patch 回 crates.io。
+name: sync-cosmic-text
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 让所有 github.com 拉取带 GITHUB_TOKEN（组织授权内可读私有 fork）；用 insteadOf 避免 URL 带 token 泄露进日志
+      - name: Vendor cosmic-text fork (rev 9cf0d65a)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
+          rm -rf vendor/cosmic-text /tmp/ct
+          git clone --filter=blob:none --no-checkout https://github.com/qingjian-team/cosmic-text /tmp/ct
+          git -C /tmp/ct checkout 9cf0d65a5e4db381e34907103326673386096be3
+          rm -rf /tmp/ct/.git
+          mkdir -p vendor
+          cp -a /tmp/ct vendor/cosmic-text
+          rm -rf vendor/cosmic-text/.git
+          test -f vendor/cosmic-text/Cargo.toml
+          test -f vendor/cosmic-text/LICENSE
+
+      # Cargo.toml 的 patch 已指向 vendor/cosmic-text（path），重生成 lock 使 source 从 git 变 path；只解析元数据不编译
+      - name: Update lockfile (cosmic-text source git -> path)
+        run: cargo update -p cosmic-text
+
+      - name: Commit and push
+        run: |
+          git config user.name "qingjian-ci"
+          git config user.email "ci@qingjian.app"
+          git add vendor/cosmic-text Cargo.toml Cargo.lock
+          if git diff --cached --quiet; then
+            echo "无变化，跳过提交"
+          else
+            git commit -m "chore(deps): vendor cosmic-text fork (opsz) as path dependency"
+            git push origin HEAD:"${{ github.ref_name }}"
+          fi
