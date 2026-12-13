@@ -1,4 +1,4 @@
-use super::{CandidateWindow, HostKind, Style, host_kind, is_shell_process};
+use super::{CandidateWindow, Style, immersive_host, is_shell_process};
 use qingjian_platform::protocol::InputSettings;
 use windows::Win32::Foundation::RECT as WinRect;
 use windows::core::w;
@@ -8,50 +8,39 @@ fn shells_are_matched_by_exact_lowercase_name() {
     assert!(is_shell_process("searchhost.exe"));
     assert!(is_shell_process("startmenuexperiencehost.exe"));
     assert!(!is_shell_process("explorer.exe"));
-    // 大小写不匹配是调用方的事：`classify` 先转小写，这里不做模糊匹配，免得把 `searchhost.exe.bak` 之类算进去。
+    assert!(!is_shell_process("wps.exe"));
+    assert!(!is_shell_process("wxwork.exe"));
+    // 大小写不匹配是调用方的事：`process_name` 先转小写，这里不做模糊匹配，免得把 `searchhost.exe.bak` 之类算进去。
     assert!(!is_shell_process("SearchHost.exe"));
 }
 
-/// WPS 这类散装 exe 手动跑进 AppContainer 的桌面程序：非 Shell、非 UWP 窗口类，仍由 Server 自绘、跟主题。
+/// 普通桌面进程（含 32 位 WoW64 进程，见 #1259 / #1271）自己的窗口不能被误判为沉浸式 Shell。
 #[test]
-fn scattered_appcontainer_desktop_program_is_not_immersive() {
-    assert_eq!(host_kind("wps.exe", false), HostKind::Desktop);
-    assert_eq!(host_kind("notepad.exe", false), HostKind::Desktop);
-}
+fn desktop_process_window_is_not_classified_as_immersive() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
+    };
 
-/// 开始菜单 / 任务栏搜索这些 Shell 进程走白名单，仍在本进程里画候选窗。
-#[test]
-fn shells_are_immersive_hosts() {
-    assert_eq!(host_kind("searchhost.exe", false), HostKind::Shell);
-    assert_eq!(host_kind("textinputhost.exe", false), HostKind::Shell);
-}
-
-/// 只有 UWP 窗口类命中才算沉浸式宿主；`IsImmersiveProcess` 不再参与判定（对 explorer 等会误报）。
-#[test]
-fn uwp_window_class_marks_immersive_host() {
-    assert_eq!(host_kind("someapp.exe", true), HostKind::Immersive);
-    assert_eq!(host_kind("someapp.exe", false), HostKind::Desktop);
-}
-
-/// explorer 等普通桌面宿主：本机实测 `IsImmersiveProcess` 会误报 true，但判定只看 Shell 白名单
-/// 与 UWP 窗口类，故仍归 Desktop、走 Server 自绘、跟主题——修「文件管理器出默认皮肤」的护栏。
-#[test]
-fn explorer_stays_desktop_despite_immersive_process_flag() {
-    assert_eq!(host_kind("explorer.exe", false), HostKind::Desktop);
-}
-
-/// Shell 白名单优先级最高：命中 UWP 窗口类也仍按 Shell。
-#[test]
-fn shell_wins_over_other_signals() {
-    assert_eq!(host_kind("searchhost.exe", true), HostKind::Shell);
-}
-
-/// 只有 Shell / 沉浸式宿主走进程内候选窗；普通桌面程序留给 Server 自绘。
-#[test]
-fn only_shell_and_immersive_use_the_in_process_window() {
-    assert!(HostKind::Shell.needs_in_process());
-    assert!(HostKind::Immersive.needs_in_process());
-    assert!(!HostKind::Desktop.needs_in_process());
+    assert!(!immersive_host(0));
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("STATIC"),
+            w!("desktop-host"),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            10,
+            10,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .expect("测试窗口");
+    assert!(!immersive_host(hwnd.0 as u64));
+    let _ = unsafe { DestroyWindow(hwnd) };
 }
 
 #[test]

@@ -7,7 +7,8 @@ use qingjian_core::Language;
 use qingjian_dictionary::Dictionary;
 use qingjian_platform::code_tables::AuxCodeSources;
 use qingjian_platform::{
-    Config, DictionariesConfig, LocalModelConfig, UserDirs, code_schemes, extra_dictionaries,
+    Config, DictionariesConfig, LocalModelConfig, ModelFilesStamp, UserDirs, code_schemes,
+    extra_dictionaries, model_dir_stamp,
 };
 use qingjian_predict::PredictConfig;
 use qingjian_translate::DOWNLOADED_DIR;
@@ -53,6 +54,9 @@ pub(crate) struct ConfigReload {
 
     /// 已应用的 `[model]`。
     pub(super) applied_model: LocalModelConfig,
+
+    /// 上次看到的本地模型目录文件快照：原地更新模型文件时触发热重载。
+    pub(super) model_files: ModelFilesStamp,
 
     /// 已应用的学习语言（`None` 为关）。
     pub(super) applied_language: Option<Language>,
@@ -112,6 +116,13 @@ impl ConfigReload {
             &self.user.learning(),
             &self.user.records(),
         )
+    }
+
+    /// 本地模型路径与目录文件快照。
+    pub(super) fn model_snapshot(&self) -> (Option<PathBuf>, ModelFilesStamp) {
+        let path = crate::dispatch::find_model(Some(&self.user.models()), &self.root);
+        let stamp = path.as_deref().map(model_dir_stamp).unwrap_or_default();
+        (path, stamp)
     }
 
     /// 按已应用的 `[dictionaries]` 装配附加词库，目录与启动装配同款。

@@ -1,8 +1,9 @@
 //! 系统界面宿主里的候选窗口：在 TSF DLL 进程内自绘。
 //!
-//! 开始屏幕、任务栏搜索、商店应用这些宿主的 z-band 比普通顶层窗高，Server 进程的分层窗盖不过去
-//! （除非 Server exe 有 uiAccess + 签名 + 装进 Program Files）。候选项窗建在 **DLL 进程里**、
+//! 开始屏幕、任务栏搜索这类高 z-band 系统沉浸式宿主的层级比普通顶层窗高，Server 进程的分层窗
+//! 盖不过去（除非 Server exe 有 uiAccess + 签名 + 装进 Program Files）。候选窗建在 **DLL 进程里**、
 //! owner 设成宿主窗口，就跟着宿主一起合成，不受这条限制；小狼毫（Weasel）与竹简输入法都是这个做法。
+//! 普通桌面应用与 UWP / 商店应用（设置、商店等）在桌面层，Server 窗盖得住且保留主题皮肤，不走这里。
 //!
 //! 画法是本 crate 里的轻量 GDI（[`paint`]），不链渲染库：DLL 会被加载进每个应用进程，带上整套渲染库
 //! 不划算；TSF 进程里也读不到用户主题目录，皮肤本来就画不出来。外观与 Server 候选窗不必一致，
@@ -14,23 +15,20 @@ mod monitor;
 pub(crate) mod paint;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
-use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, IsImmersiveProcess, OpenProcess, OpenProcessToken,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetCurrentProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GA_ROOT, GetAncestor, GetClassNameW,
-    GetCursorPos, GetWindowThreadProcessId, HTCLIENT, HTTRANSPARENT, IDC_ARROW, LoadCursorW,
-    MA_NOACTIVATE, SW_HIDE, SW_SHOWNA, ShowWindow, WHEEL_DELTA, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEWHEEL, WM_NCHITTEST, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowThreadProcessId,
+    HTCLIENT, HTTRANSPARENT, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, SW_HIDE, SW_SHOWNA, ShowWindow,
+    WHEEL_DELTA, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCHITTEST, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result, w};
 
@@ -98,80 +96,37 @@ impl Style {
     }
 }
 
-/// 宿主是不是「Server 自绘窗会被盖住」的那类进程：沉浸式（UWP / 商店应用）或沉浸式 Shell 进程。
+/// 宿主是不是「Server 自绘窗会被盖住」的高 z-band 沉浸式 Shell 进程。
 ///
-/// 判据是 Shell 进程名白名单加 UWP 窗口类（CoreWindow / ApplicationFrameWindow），**不**把
-/// AppContainer 当充分条件——散装 exe 手动跑进 AppContainer 的桌面程序（WPS 等）仍是普通
-/// z-band，Server 的置顶分层窗盖得住。`IsImmersiveProcess` 只写进日志作诊断，不作判定：
-/// 它对 explorer 等普通桌面宿主会误报 true，据此走进程内会让这些场景退化成内置默认皮肤。
-/// 结果按 hwnd 缓存（组句期间每键都会问一次，`OpenProcess` 不必每键都跑）。
+/// 只按宿主窗口所属进程名对照 [`SHELL_PROCS`] 白名单判断：普通桌面应用（含 32 位应用，#1259 / #1271）
+/// 与商店 / UWP 应用在桌面层，Server 窗盖得住且应保留主题皮肤。
+/// 绝大多数宿主窗口都属于当前进程，走 `OnceLock` 零锁缓存；跨进程窗口按需查一次，不缓存可能复用的 HWND。
 pub(crate) fn immersive_host(hwnd: u64) -> bool {
-    static CACHE: Mutex<Option<HashMap<u64, bool>>> = Mutex::new(None);
     if hwnd == 0 {
         return false;
     }
-    if let Ok(cache) = CACHE.lock()
-        && let Some(cache) = cache.as_ref()
-        && let Some(&known) = cache.get(&hwnd)
-    {
-        return known;
-    }
-    let immersive = classify(hwnd);
-    if let Ok(mut cache) = CACHE.lock() {
-        cache
-            .get_or_insert_with(HashMap::new)
-            .insert(hwnd, immersive);
-    }
-    immersive
-}
-
-/// 宿主类型：决定候选窗由谁画。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HostKind {
-    /// 开始菜单 / 任务栏搜索等沉浸式 Shell 进程：Server 窗会被盖住。
-    Shell,
-    /// 非 Shell 的 UWP / 商店应用表面（按 UWP 窗口类识别）。
-    Immersive,
-    /// 普通桌面程序，含手动跑进 AppContainer 的散装程序（WPS 等）。
-    Desktop,
-}
-
-impl HostKind {
-    /// 是不是需要在本进程里画候选窗。
-    fn needs_in_process(self) -> bool {
-        matches!(self, Self::Shell | Self::Immersive)
-    }
-}
-
-/// 判定策略（纯函数，便于测试）：Shell 白名单优先；否则只有 UWP 窗口类命中才算沉浸式宿主。
-///
-/// 不再用 `IsImmersiveProcess` 判定——它对 explorer 等普通桌面宿主会误报 true，那些 z-band
-/// 正常、Server 置顶窗盖得住，该走 Server 自绘、跟主题；它只留作日志诊断。
-fn host_kind(name: &str, uwp_window: bool) -> HostKind {
-    if is_shell_process(name) {
-        HostKind::Shell
-    } else if uwp_window {
-        HostKind::Immersive
-    } else {
-        HostKind::Desktop
-    }
-}
-
-fn classify(hwnd: u64) -> bool {
-    // 窗口类不依赖进程句柄：先算出来，拿不到进程信息时也能兜住真 UWP。
-    let uwp_window = is_uwp_surface(hwnd);
-
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(HWND(hwnd as _), Some(&mut pid)) };
     if pid == 0 {
-        return uwp_window;
+        return false;
+    }
+    if pid == std::process::id() {
+        static SELF_IMMERSIVE: OnceLock<bool> = OnceLock::new();
+        return *SELF_IMMERSIVE.get_or_init(|| {
+            let name = process_name(unsafe { GetCurrentProcess() });
+            classify_name(&name)
+        });
     }
     let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
     else {
-        return uwp_window;
+        return false;
     };
+    let name = process_name(process);
+    let _ = unsafe { CloseHandle(process) };
+    classify_name(&name)
+}
 
-    // 进程名（小写）：Shell 白名单用，日志也用它。
+fn process_name(process: windows::Win32::Foundation::HANDLE) -> String {
     let mut buf = [0u16; 512];
     let mut size = buf.len() as u32;
     let named = unsafe {
@@ -183,66 +138,22 @@ fn classify(hwnd: u64) -> bool {
         )
     }
     .is_ok();
-    let name = if named {
-        String::from_utf16_lossy(&buf[..size as usize])
-            .rsplit('\\')
-            .next()
-            .unwrap_or_default()
-            .to_lowercase()
-    } else {
-        String::new()
-    };
-
-    // 宿主就是当前进程（DLL 加载进应用进程）。用自己的伪句柄，免得受限句柄影响判定。
-    let token_process = unsafe {
-        if pid == GetCurrentProcessId() {
-            GetCurrentProcess()
-        } else {
-            process
-        }
-    };
-    // 只作诊断：`IsImmersiveProcess` 对 explorer 等普通桌面宿主会误报 true，不参与上面的判定。
-    let immersive = unsafe { IsImmersiveProcess(token_process) }.is_ok();
-
-    // AppContainer 只作诊断：散装 exe 手动进 AppContainer（WPS 等）不是沉浸式，Server 窗能盖过它。
-    // 注意 `GetTokenInformation` 要令牌句柄，不是进程句柄。
-    let mut token = HANDLE::default();
-    let appcontainer = unsafe { OpenProcessToken(token_process, TOKEN_QUERY, &mut token) }.is_ok()
-        && {
-            let mut value = 0u32;
-            let mut len = 0u32;
-            let queried = unsafe {
-                GetTokenInformation(
-                    token,
-                    TokenIsAppContainer,
-                    Some((&raw mut value).cast()),
-                    core::mem::size_of::<u32>() as u32,
-                    &mut len,
-                )
-            };
-            let _ = unsafe { windows::Win32::Foundation::CloseHandle(token) };
-            queried.is_ok() && value != 0
-        };
-    let _ = unsafe { windows::Win32::Foundation::CloseHandle(process) };
-
-    let kind = host_kind(&name, uwp_window);
-    log(&format!(
-        "candidate host classified app={name} kind={kind:?} appcontainer={appcontainer} immersive={immersive} uwp_window={uwp_window}"
-    ));
-    kind.needs_in_process()
+    if !named {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..size as usize])
+        .rsplit('\\')
+        .next()
+        .unwrap_or_default()
+        .to_lowercase()
 }
 
-/// 窗口本身或顶层祖先是不是 UWP 表面：`Windows.UI.Core.CoreWindow` / `ApplicationFrameWindow`。
-fn is_uwp_surface(hwnd: u64) -> bool {
-    let hwnd = HWND(hwnd as _);
-    class_is(hwnd, "Windows.UI.Core.CoreWindow")
-        || class_is(unsafe { GetAncestor(hwnd, GA_ROOT) }, "ApplicationFrameWindow")
-}
-
-fn class_is(hwnd: HWND, expected: &str) -> bool {
-    let mut buf = [0u16; 64];
-    let len = unsafe { GetClassNameW(hwnd, &mut buf) };
-    usize::try_from(len).is_ok_and(|len| String::from_utf16_lossy(&buf[..len]) == expected)
+fn classify_name(name: &str) -> bool {
+    if is_shell_process(name) {
+        log(&format!("candidate host classified app={name} kind=shell"));
+        return true;
+    }
+    false
 }
 
 /// 候选窗此刻的点击状态：命中区（内容区像素）、窗口左上角的屏幕坐标、回 Server 的会话客户端。
