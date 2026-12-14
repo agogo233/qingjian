@@ -29,12 +29,10 @@ qingjian-format.workspace = true
 # 统计页：读输入量与词汇记录、词汇等级表
 qingjian-learning.workspace = true
 qingjian-translate.workspace = true
-# 学习数据导出、导入：zip 包读写。只开 deflate（读写 Deflated，安卓 Java 打的就是 Deflated），
-# 关掉默认特性以免拉入 aes/bzip2/zstd/xz 等原 lock 没有的可选依赖
-zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # 导入时的文件选择窗口（与 Windows 旧设置程序同一个）
 rfd = "0.18"
-# 导入 .qjt / .zip 主题包（只开 deflate，与模型推理那边的 zip 同一个包）
+# 学习数据导出/导入与 .qjt / .zip 主题包都用它：只开 deflate（读写 Deflated，安卓 Java 打的就是 Deflated），
+# 关掉默认特性以免拉入 aes/bzip2/zstd/xz 等原 lock 没有的可选依赖
 zip = { version = "9.5", default-features = false, features = ["deflate-flate2"] }
 dotenvy.workspace = true
 # 下载模型与词库（清单、分块核对、解压）
