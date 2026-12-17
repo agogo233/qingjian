@@ -96,11 +96,18 @@ impl Checker {
         });
     }
 
-    /// 要提示的新版本：渠道里看得到、比当前新（装完新版后旧结果自然失效）。
+    /// 要提示的新版本：开关开着、渠道里看得到、比当前新（装完新版后旧结果自然失效）。
     pub fn available(&self, config: &UpdateConfig) -> Option<Available> {
         let version = self.version.as_ref()?;
         let state = self.lock();
-        Self::relevant(&state, version, config.channel).cloned()
+        Self::relevant(&state, version, config, true).cloned()
+    }
+
+    /// 设置页用，同上但不看「自动检查更新」开关。
+    pub fn available_manual(&self, config: &UpdateConfig) -> Option<Available> {
+        let version = self.version.as_ref()?;
+        let state = self.lock();
+        Self::relevant(&state, version, config, false).cloned()
     }
 
     /// 参与比较的版本号：`QINGJIAN_UPDATE_VERSION` 可以顶替壳的版本号（拿 `-dev` 包测提示用）。
@@ -153,17 +160,35 @@ impl Checker {
     ) -> Option<Available> {
         let version = Version::parse(&Self::effective_version(current))
             .filter(|version| !version.is_dev())?;
-        Self::relevant(state, &version, config.channel).cloned()
+        Self::relevant(state, &version, config, true).cloned()
     }
 
-    /// 落盘结果里该不该提示：渠道看得到、比当前新（装完新版后旧结果自然失效）。
+    /// 同上，但不看「自动检查更新」开关：设置页「关于」用它显示手动检查的结果。
+    ///
+    /// 开关只管每天自动读一次版本列表与菜单里的被动提示（[`Self::available`]）。
+    pub fn available_in_manual(
+        state: &UpdateState,
+        current: &str,
+        config: &UpdateConfig,
+    ) -> Option<Available> {
+        let version = Version::parse(&Self::effective_version(current))
+            .filter(|version| !version.is_dev())?;
+        Self::relevant(state, &version, config, false).cloned()
+    }
+
+    /// `require_switch_on` 为真时还要求「自动检查更新」开着——菜单、状态栏这类被动提示照旧
+    /// 开关关着不打扰；手动检查的结果传 false。
     fn relevant<'a>(
         state: &'a UpdateState,
         version: &Version,
-        channel: UpdateChannel,
+        config: &UpdateConfig,
+        require_switch_on: bool,
     ) -> Option<&'a Available> {
+        if require_switch_on && !config.check {
+            return None;
+        }
         state.available.as_ref().filter(|found| {
-            channel.includes(&found.channel)
+            config.channel.includes(&found.channel)
                 && Version::parse(&found.version).is_some_and(|found| &found > version)
         })
     }
@@ -231,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_prerelease_is_hidden_on_the_stable_channel() {
+    fn saved_prerelease_is_hidden_on_the_stable_channel_and_when_off() {
         let state = state("0.1.4-beta.1", "beta");
         assert!(
             Checker::available_in(&state, "0.1.3", &config(true, UpdateChannel::Beta)).is_some()
@@ -239,14 +264,9 @@ mod tests {
         assert!(
             Checker::available_in(&state, "0.1.3", &config(true, UpdateChannel::Stable)).is_none()
         );
-    }
-
-    #[test]
-    fn saved_result_still_prompts_with_auto_check_off() {
-        // 自动检查关着，手动查到并落盘的新版本照样提示
-        let state = state("0.1.4", "stable");
-        let off = config(false, UpdateChannel::Stable);
-        assert!(Checker::available_in(&state, "0.1.3", &off).is_some());
+        assert!(
+            Checker::available_in(&state, "0.1.3", &config(false, UpdateChannel::Beta)).is_none()
+        );
     }
 
     #[test]
@@ -254,5 +274,20 @@ mod tests {
         let state = state("0.1.4", "stable");
         let on = config(true, UpdateChannel::Stable);
         assert!(Checker::available_in(&state, "0.1.3-dev-d893e1e", &on).is_none());
+    }
+
+    /// 自动检查关着时，手动检查的结果照样能看见；开关只管自动查询与被动提示。
+    #[test]
+    fn a_manual_check_is_shown_with_the_automatic_check_off() {
+        let state = state("0.1.4", "beta");
+        let off = config(false, UpdateChannel::Beta);
+        assert!(Checker::available_in(&state, "0.1.3", &off).is_none());
+        assert_eq!(
+            Checker::available_in_manual(&state, "0.1.3", &off).map(|found| found.version),
+            Some("0.1.4".to_owned())
+        );
+        // 装了新版 / 开发包两项照旧过滤
+        assert!(Checker::available_in_manual(&state, "0.1.4", &off).is_none());
+        assert!(Checker::available_in_manual(&state, "0.1.3-dev-d893e1e", &off).is_none());
     }
 }

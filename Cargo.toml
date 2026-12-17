@@ -12,6 +12,7 @@ members = [
     "crates/qingjian-format",
     "crates/qingjian-neural",
     "crates/qingjian-render",
+    "crates/qingjian-mobile",
     "crates/bamboo-slip",
     "crates/bamboo-slip-i18n",
     "crates/qingjian-update",
@@ -45,6 +46,7 @@ qingjian-lm = { path = "crates/qingjian-lm" }
 qingjian-format = { path = "crates/qingjian-format" }
 qingjian-neural = { path = "crates/qingjian-neural" }
 qingjian-render = { path = "crates/qingjian-render" }
+qingjian-mobile = { path = "crates/qingjian-mobile" }
 qingjian-update = { path = "crates/qingjian-update" }
 # 自绘 UI 引擎：候选窗、状态条、设置程序都画在它上面
 bamboo-slip = { path = "crates/bamboo-slip" }
@@ -70,7 +72,7 @@ toml_edit = "0.25"
 # 快捷候选的日期 / 时间（本地时区）
 jiff = "1.0.3"
 # 农历、节气、节日（日历缩写 jq / jr）
-tyme4rs = "=1.5.0"
+lunar-lite = "2.1.0"
 plist = "1.7"
 # 热路径上的字符串键哈希表（词频 / 语言模型 / 个人 n-gram）：SipHash 一次查表几十纳秒，单字母简拼一键要查几万次
 foldhash = "0.2.0"
@@ -136,6 +138,9 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["
 # Windows 平台层
 embed-manifest = "1.4.0"
 windows-registry = "0.6.1"
+
+# Android 平台层：AndroidBitmap_lockPixels 零拷贝局部写像素（直链 libjnigraphics）
+ndk = { version = "0.9.0", default-features = false, features = ["bitmap", "api-level-26"] }
 
 # cosmic-text 加了 opsz 光学字号支持（FontSystem::set_optical_size），补丁在 qingjian-team 的 fork，分支 qingjian-opsz 基于 0.19.0；
 # 上游收了就删掉这段回 crates.io。见 docs/design/rendering.md

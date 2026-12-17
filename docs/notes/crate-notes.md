@@ -77,6 +77,8 @@ CLAUDE.md 只保留目录地图与规则，这里按 crate / app / tool 记读�
   条数与位次：`english_max_in_chinese`（1–4）、`english_min_position`（1–9）。
 - 句末英文（`EnglishTail`）与句首英文（`EnglishHead`）全拼、双拼都支持；头段自己能读成拼音的不切，双拼下尾段能完整解成双拼的不切。
   整段命中用户自造词或在这串键下选过中文词时（`has_chosen_plain_word`）让位给拼音读法。
+- 全拼的句末英文词若至少四个字母，或为随包词表里的全大写缩写，会与整段纠错按静态分比较。纠错额外扣一次编辑代价。
+  个人词表可让短词被识别为英文尾，短词参与纠错比分的规则与个人词表无关。双拼断尾纠错只会阻止少于四个字母的英文尾参与混输（小鹤 `woderust` 仍出「我的rust」）。
 - 双拼 / 注音末尾落单一键是「还没敲完」，连前面能拼出整词时整串不算拼音不像话（#753）；全拼两字母英文词没选过时让中文先。
 
 **形码与混输**（`engine::query::code`、`engine/code_keys.rs`）
@@ -220,12 +222,17 @@ CLAUDE.md 只保留目录地图与规则，这里按 crate / app / tool 记读�
 
 - `CloudPredictor`：`Predictor` 的网络实现（async-openai，OpenAI 兼容接口），后台线程按种类各留最新一条待发请求，组句联想、整句翻译、候选译文重生成（`CandidateTranslation`）互不覆盖；`submit` / `poll` 非阻塞。`PredictConfig` 是 `[predict]` 分节。
   只在组句中联想：云端词补进第一页末尾 `[predict] slots` 格（缺省 2，排布在 Core `CandidateLayout`），整句补全在 preedit 右侧（Tab）；上屏后不联想，本地历史不进请求。
+  云端词逐字对齐汉字拼音，连续 ASCII 字母数字须整段对齐（忽略大小写），不占拼音容错额度；混合词上屏记选择与转移，不把英文段带入拼音造词。
   简拼过半时只求整句补全（`mostly_abbreviated`），九宫格发拼音行而不是数字，所以要先 `query` 再 `request_prediction`。
 - 请求控制：防抖 300 ms、最短起始间隔 3000 ms；`request_manual_prediction` 跳过防抖、遵守间隔；401/402/403 暂停 10 分钟；SDK 隐式重试关闭。
+  worker 同时等待请求、网络任务与发送时刻：清空或新的组句 / 问字会撤销在途组句 / 问字，过期结果不投递、不缓存，已发出的两类翻译照常完成。
   输入清空时 Windows `Router::recompose` 调 `cancel_prediction` 撤销待发请求，只作废序号的话 worker 仍会发出去、占用请求间隔。翻译请求出错时 worker 回空 `Prediction`，壳当场报失败、不干等超时。
-- 参数兼容（测试连接、联想、释义、翻译共用一条路径，能力按客户端记住）：400 / 422 明确拒绝可选参数时省略 `temperature` / `reasoning_effort` / `thinking`；`max_tokens` 被拒改用 `max_completion_tokens` 并预留 4096 token 给推理，替代字段也被拒就报错，不去掉生成上限。
+- 参数兼容（测试连接、联想、释义、翻译共用一条路径，能力按 `ChatPolicy` 记住）：400 / 422 明确拒绝可选参数时省略 `temperature` / `reasoning_effort` / `thinking`；`max_tokens` 被拒改用 `max_completion_tokens` 并预留 4096 token 给推理，替代字段也被拒就报错，不去掉生成上限。
   每次重试都要实际改变请求，认证、限流、服务端错误与含糊的校验失败不降级。回复格式按 `json_object` → `json_schema` → 不约束逐级降，`json_schema` 用各调用方的 `ReplySchema`，**改了提示词的输出格式要同步改它**。
-  回包解析前去掉 `service_tier`（OpenRouter 回 `"asap"` 会让 async-openai 的封闭枚举整条解析失败）。
+  取正文只读 `choices[].message.content` 与 `finish_reason`，不按封闭类型解析整条响应（OpenRouter 的 `service_tier: "asap"`、网关把 `role` 放在 choice 上都不影响）。
+- 各端共用一份请求规则：`chat`（`ChatPolicy` 拼请求体、按 `ApiFailure` 改写重发并记住、取正文）、`Pacing`（防抖与最短间隔）、`Suspension`（账户失败暂停），都不联网。
+  `network` 特性（`native-tls`、`rustls` 都带上它）只管 reqwest 收发与后台线程；iOS 键盘扩展关掉它，由 `URLSession` 收发，状态码与响应原文交回 qingjian-mobile 按同一份规则处理。
+  手机的节奏参数（停键 500 ms、间隔 1 秒、超时 10 秒、云端词 2 个）在 `qingjian_mobile::cloud`，安卓与 iOS 共用；iOS 还没有结果缓存与释义攒批等待。
 - 用量：每次 HTTP 尝试都计（含兼容重试），`api-usage.json` 只存计数，文件锁合并跨进程更新；缺 usage 记未知、不估算。另追加 `api-usage-hourly.tsv` 给统计页画图（`ApiUsageHours`）。
 - TLS 由 feature 选：缺省 `native-tls`（桌面与 cli）；安卓关缺省开 `rustls`（ring + `webpki-roots`，经 `tls_backend_preconfigured` 交给 reqwest；不用 `rustls-platform-verifier`：它在安卓要 Java 侧组件）。直接用 async-openai 的 `tools/gloss-gen` 自己开 `native-tls`。
 - `CloudGlossFiller`：释义兜底，独立线程，随包释义表没有的词上屏后攒批问，结果写进个人释义表 `user-glossary-<语言>.tsv`；另一条整段翻译线程给生词本时间线用。
@@ -273,6 +280,7 @@ CLAUDE.md 只保留目录地图与规则，这里按 crate / app / tool 记读�
 - **神经分只决定名次，不写回 `Conversion::score`**：P2C 分比静态分高十几二十 nat 且随句长变，写回去会污染拼写纠错（原样 vs 纠正）与中英混输（头段 vs 整段）这些按静态尺度定门槛的比较。
 - 异步：查询不等模型，缺分的记下来，壳停键后 `request_rescoring`、`poll_rescoring` 到了再查一次（只有最新那次请求到了才返回 `true`）。两个后台线程交结果都调 `set_rescoring_wake`，Windows Server 据此立刻投 `Work::Wake`，不等轮询。
 - 前文优先用壳给的应用光标前文，没有就用当前应用最近上屏的字（`InputHistory`，按应用分开记，`[model] context_memory_seconds` 过期）；mac 换输入框时清，Windows 还没有「换了输入框」的信号。
+- 知意选词一次请求沿用首个可比候选的输入单元，覆盖整段输入的末音节补全也参与打分。首条为完整敲出的词库词且有同读音候选时，先按原分数选组内代表，再以该读音的总概率、代表词的语言模型分和位置先验与补全词比较。补全词要在模型概率和融合分上同时胜出。若首组仅有组句而其他读法的等长词库词获过半概率，组句与该词按相同尺度计算语言模型分和位置先验。
 - **生成器**：拼音干净且至少 `GENERATED_LEAD_MIN_SYLLABLES` 个音节时生成的整句排在词图整句前面；更短、末尾没打完、纠正过的词图第一、生成第二
   （短输入里词图带着个人习惯，生成器会把 版本好 / 不一致 换成 坂本号 / 不移植，冻结回放里 2～5 字的新错远多于新对）。切分读不通整段（中英混输、`v` 起不了音节、纠错生效）时照旧生成的在前。
   生成句与词图整句同文时用词图那条（带读音，上屏能学）；生成的候选没有音节对齐，上屏吃掉整段、不记学习。漏的是英文词本身就是合法拼音的（`api` 读成 `a pi`）。
@@ -330,6 +338,20 @@ CLAUDE.md 只保留目录地图与规则，这里按 crate / app / tool 记读�
 - 主题图片：`.svg` 走 resvg（关掉文本、位图与外部文件读取）；位图 PNG / JPEG / WebP，读完文件头先挡 4096 边长。
 - 主题预览图（`preview/`）：`write_previews` 把五个显示面画成 2 倍图，文件名是主题仓库 `check.py` 与官网认图的约定。两个壳的 `--theme-preview <主题目录>` 是入口（Windows release 是 GUI 子系统，从 cmd 跑时先 `AttachConsole`），主题仓库 `tools/preview.py` 调它，30 秒超时按版本太旧提示。
 - `examples/preview.rs`：出 PNG 与真机截图并排比、`--measure` 与 AppKit 对宽度、`--theme <目录>` 画用户主题。
+- 动画的开销（引擎在 bamboo-slip `stage/partial/`）：有循环动画时每次出帧就把不动的内容按画序切段，之后的动画帧与高亮过渡只在动的节点占过的区域里叠段重画。
+  - 段只留画到的那块，空段不留。
+  - 过渡中的节点也当「动的节点」。
+  - 全透明的动画层（只在另一种外观下才有画面）不算变化。
+  - 重叠的变化区先合并。
+  - 只平移整像素加不透明度的层自己逐像素混合，不走 tiny-skia 的双线性管线。
+  - 每帧重建场景树时，图片填充框按「同一份图、同样参数、同一位置大小」从上一棵树接过来（`ImageMemo`），只留最近两次出帧用到的。
+  - 图片按轴对齐缩放铺进框时走自己的整数双线性（`canvas/scaled.rs`），每列、每行的采样只算一次。
+  - 整块图层叠加与缩放填充按行切条并行（`canvas/bands.rs`）：每条至少 2^18 像素，最多 4 个线程（含调用方），用画布自己的小线程池，不占 rayon 全局池（模型推理在用）。各行互不相干，结果与单线程逐字节相同。
+  - 拉伸的 SVG 按盒子边长往上取档栅格（每个二倍区间 16 档），每张 SVG 缓存 8 个尺寸。缓存里没有这一档时，先拿最接近的一张拉伸顶着，准确的交给后台线程（`svg_image/rasterizer.rs`）；画好后舞台在下一次 `tick` 丢掉含临时图的缓存、整张重画。顶着的帧 `next_frame` 至少是一帧，使用方照常来要，壳不用改。
+  - 顶着画的图片框不进 `ImageMemo`。后台画好后连着重画两轮还在顶着（同一张 SVG 一帧里要的尺寸比缓存多），就当场画准。一次性出图（`Stage::rasterize`）、九宫格与单色图标都当场画；逐像素比对的测试用 `set_background_raster(false)` 关掉。
+
+  开销只跟动的那几块的面积有关，所以主题里铺满整窗的动画层仍是最贵的，能缩小范围就缩小。
+- `examples/anim_bench.rs`：按主题量空闲每帧、打字每键、移高亮每步、翻页每次与单帧峰值（横排、竖排、展开矩阵）。改了画法或动画前后各跑一次比数。
 
 ## crates/bamboo-slip-i18n
 
@@ -369,6 +391,11 @@ Core 的验证工具，`cargo run -p qingjian-cli -- kaifa`；全部参数见 `-
 ## apps/macos
 
 IMK 输入法，源码按 `app / host / imk / candidates / menubar / preferences` 分目录；打包、签名、公证的步骤见 skill `qingjian-macos-test`。
+
+候选窗每帧读取系统的「减少透明度」与「增强对比度」。启用任一项时，`candidates/backdrop.rs` 用系统背景色的 `NSBox` 替换材质视图并移除玻璃外观探针，增强对比度时使用系统文字色描边。
+下图为 macOS 27 实机候选窗，左列为原有显示，右列为调整后。从上至下依次为常规、减少透明度、增强对比度。
+
+![同一蓝色背景上的候选窗轮廓与底色对比](macos-glass-comparison.png)
 
 **在 Linux 上也能对它做类型检查**（不链接，但编译错误与 clippy 都查得到）。`qingjian-macos` 在非 Apple 平台上是硬 `compile_error!`、提交钩子也排除它，唯一的拦路虎是 `onig_sys`（candle → tokenizers 带进来的 C 库）要编 C，给它一个假的 pkg-config 条目：
 
@@ -444,6 +471,9 @@ macOS 没有「默认输入法」概念，这套只做 Windows。
 - 显示属性枚举的 COM 输出槽可能未初始化，必须 `ptr::write` 写入，不能用 Rust 赋值（会释放一个野指针）；有原生 vtable 单测。
 - 数字 / OEM 标点 / 空格按当前布局用 `ToUnicodeEx` 解析（flag bit 2 免得改键盘状态）。没在组句的数字在 `OnTestKeyDown` 先问 Server：放行就不吃，免得 `InsertTextAtSelection` 在数字密码框里倒序。
 - 光标矩形统一报物理像素：`GetTextExt` 不可用时用 `GetGUIThreadInfo` 兜底，逻辑坐标经 `LogicalToPhysicalPointForPerMonitorDPI` 换算，否则非 PerMonitorV2 宿主在缩放屏上候选窗漂移（#167）。
+- 量到的矩形先看形状再用（`anchor::has_layout`：高为正、宽高不全小于 2 像素）：AutoCAD 对折叠 / 空范围返回屏幕角的高 0 矩形，中心点在屏内、宽度为 1，空矩形与屏幕外两道判据都拦不住，补行高后会变成 1 像素宽的竖条，更分不出真假（#167）。
+- 组句文字写进文档之前先量一次插入点作段首种子：Firefox 在组句刚建立的那一拍对 `GetTextExt` 返回 `TS_E_NOLAYOUT`，此时插入点还没进改动区，能量到（#167）。
+- 报位置时量不到可信矩形：本拍不报（Server 没有矩形就不画窗），由轮询定时器每拍开只读会话补量，每键最多 6 拍（约 480 ms），用尽才报鼠标位置。首键因此晚约 80 ms 出现，换来不先闪在鼠标处再跳回光标（#167）。
 - 任务栏「中 / 英」图标右键菜单：DLL 转发 `ShowMenu` 并让出前台权，Server 在独立线程的助手窗口上弹；在宿主（`explorer.exe` / `InputHost.dll`）UI 线程跑 Win32 模态菜单会让 explorer 崩溃（#1232 / #1219 / #1261）。
 
 **候选窗**
