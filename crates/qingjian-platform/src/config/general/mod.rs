@@ -189,6 +189,11 @@ pub struct GeneralConfig {
     /// 英文模式下的同一件事（半角括号与双引号）；缺省关：代码编辑器、浏览器地址栏自己会补，两边一起补会多出一个。
     pub english_pair_punctuation: bool,
 
+    /// Windows：文档里有选中、且刚补上一对成对符号时，直接把选中包住（「左 + 选中 + 右」），光标停在结尾。
+    /// 前提是对应模式的成对补全开着（中文看 `pair_punctuation`、英文看 `english_pair_punctuation`）；
+    /// 关掉只恢复「补一对、光标停中间」。目前只有 Windows TSF 实现，其他平台缺省关。
+    pub pair_wrap_selection: bool,
+
     /// 中文标点开着也保持半角的符号，几个字符连写（如 `` ` `` 让它出反引号而不是 `·`，#893）；缺省空。
     /// 只认会转全角的标点，别的字符忽略。
     pub half_width_symbols: String,
@@ -355,6 +360,7 @@ impl Default for GeneralConfig {
             english_full_width_punctuation: false,
             pair_punctuation: !cfg!(target_os = "macos"),
             english_pair_punctuation: false,
+            pair_wrap_selection: cfg!(target_os = "windows"),
             half_width_symbols: String::new(),
             punct_commits: false,
             aux_code_mode: "trigger".to_owned(),

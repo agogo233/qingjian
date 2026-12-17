@@ -1,4 +1,5 @@
-//! 成对符号（#928）的文档编辑：上屏后光标退回、跳过补上的右半边、以及空对退格双删。
+//! 成对符号（#928）的文档编辑：上屏后光标退回、跳过补上的右半边，以及空对退格左右一起删；
+//! 文档里有选中时补上的这对直接替换选中（包住），光标停在结尾。
 //! 光标后是什么只在这里读得到：跳过与双删先核对，对不上就保持默认行为。
 //! 全在异步读写会话里做（Chromium 系应用与系统代管的老控件不认这里改的选区，改发方向键 / Delete，见 `key::inject`）；
 //! 括号、引号都是 BMP 字符，一个字就是一个 UTF-16 单元。
@@ -171,4 +172,40 @@ pub(super) fn next_char_probe(context: &ITfContext, ec: u32) -> NextChar {
 /// 光标后面正是 `closer` 吗。
 pub(super) fn next_is(context: &ITfContext, ec: u32, closer: char) -> bool {
     next_char_probe(context, ec) == NextChar::Char(closer)
+}
+
+/// 要包住的选区多长都照包；再长的退化回「补一对」，不截断。
+const MAX_WRAP_CHARS: usize = 4096;
+
+/// 刚补上的一对直接包住当前选中：把选中替换成「左半边 + 选中 + 右半边」，光标停在结尾。
+/// `text` 不是恰好两个字（组句上屏是「候选 + 符号对」）、没有选中、读不到或超限时返回 `false`，
+/// 由调用方照常上屏这对。写选区本身失败才报错。
+pub(super) fn wrap_selection(context: &ITfContext, ec: u32, text: &str) -> Result<bool> {
+    let chars = text.chars().collect::<Vec<_>>();
+    if chars.len() != 2 {
+        return Ok(false);
+    }
+    let Some(range) = crate::com::edit::selection_range(context, ec) else {
+        return Ok(false);
+    };
+    let mut buf = vec![0u16; MAX_WRAP_CHARS + 1];
+    let mut fetched = 0u32;
+    if unsafe { range.GetText(ec, 0, &mut buf, &mut fetched) }.is_err() {
+        return Ok(false);
+    }
+    let count = fetched as usize;
+    if count == 0 || count > MAX_WRAP_CHARS {
+        return Ok(false);
+    }
+    // 严格解码：选中里真有孤立代理项时不包，免得把原文写成 U+FFFD
+    let Ok(selected) = String::from_utf16(&buf[..count]) else {
+        return Ok(false);
+    };
+    let utf16: Vec<u16> = format!("{}{}{}", chars[0], selected, chars[1])
+        .encode_utf16()
+        .collect();
+    unsafe { range.SetText(ec, 0, &utf16)? };
+    // 写会话在 Chromium 系应用里可能不被采纳：没关系，应用自己会把光标落在写入文本的结尾。
+    super::move_selection_to_end(context, ec, &range)?;
+    Ok(true)
 }

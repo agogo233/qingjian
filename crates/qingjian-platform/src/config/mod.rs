@@ -351,6 +351,8 @@ english_full_width_punctuation = false
 # 中文与日文模式一份（Windows 与 Android 缺省开；macOS 缺省关，打开时要在系统设置里允许辅助功能），英文模式一份（缺省关：代码编辑器自己会补）
 # pair_punctuation = true
 english_pair_punctuation = false
+# 有选中时敲左符号直接包住选中（左 + 选中 + 右），光标停在结尾；仅 Windows 实现（缺省开），对应模式的成对补全关着时不生效
+# pair_wrap_selection = true
 # 中文标点开着也保持半角的符号，几个连写；比如写 "`" 让 ` 键出反引号而不是间隔号 ·。缺省空
 half_width_symbols = ""
 # 组句中敲会转全角的标点（, . ? ! 等，翻页键除外）先把高亮候选上屏、再补该标点（nihao, 一气打完「你好，」）；

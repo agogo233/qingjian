@@ -125,6 +125,7 @@ CLAUDE.md 只保留目录地图与规则，这里按 crate / app / tool 记读�
   退格删一对：系统自带的记事本这类应用没组句时不把退格交给 TIP（`OnTestKeyDown` 收不到），所以刚补完时临时登记一个退格保留键（`GUID_PAIR_BACKSPACE`），按下别的键就撤掉。
 - 两个桌面平台挪光标都是异步的：发出的左移 250 ms 内敲右半边直接当跳过，免得读到旧光标又插一个；读不到光标后文时退格只在补完 2 秒内删两边，防光标已被鼠标挪走。
 - macOS（`imk/controller/pairing.rs`、`imk/synthetic.rs`）要「辅助功能」权限，缺省关、用户打开时才申请，未授权时不补右半边。
+- 包住选中：没在组句、文档里有选中时上屏恰好一对，`caret.rs` 的 `wrap_selection` 在同一次读写会话里把选中替换成「左半边 + 选中 + 右半边」、光标停在结尾（读选区上限 4096 字，超长照常补一对；系统代管老控件 `transitory` 选区改动会话结束就丢，不包）；跳过与组句路径不包，包住后不回写「补过、还没跳过」的记录。开关 `[general] pair_wrap_selection`（Windows 缺省开、其他平台缺省关），Server 经 `Frame::pair_wrap_selection` 下发、TSF 的 `shared.pair_wrap_selection` 决定包不包；关着就照常补一对、光标停中间。
 
 **越南语**（`vietnamese/`，Simple Telex）
 

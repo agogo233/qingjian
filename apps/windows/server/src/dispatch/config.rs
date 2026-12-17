@@ -112,6 +112,9 @@ pub struct RouterConfig {
     /// 英文模式的成对符号自动补全（`[general] english_pair_punctuation`）。
     pub english_pair_punctuation: bool,
 
+    /// 有选中时成对符号包住选中的开关（`[general] pair_wrap_selection`），随帧下发给 DLL。
+    pub pair_wrap_selection: bool,
+
     /// 组句中可转全角的标点先把高亮候选上屏再补标点（`[general] punct_commits`）；
     /// 关掉恢复老行为：标点进英文直输段。缺省开。
     pub punct_commits: bool,
@@ -278,6 +281,7 @@ impl From<&Config> for RouterConfig {
             english_full_width: config.general.english_full_width_punctuation,
             pair_punctuation: config.general.pair_punctuation,
             english_pair_punctuation: config.general.english_pair_punctuation,
+            pair_wrap_selection: config.general.pair_wrap_selection,
             punct_commits: config.general.punct_commits,
             zhuyin: config.general.is_zhuyin(),
             apps: config.apps.clone(),

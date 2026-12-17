@@ -85,6 +85,8 @@ pub enum Feature {
     CandidateFontWeight,
     /// 成对符号（中文与英文两个开关）。
     PairPunctuation,
+    /// 有选中时成对符号直接包住选中（仅 Windows 实现，缺省开）。
+    PairWrapSelection,
     /// 竖排窗口在光标上方时倒着排。
     VerticalReverseAbove,
     /// 组句时朗读当前高亮候选的快捷键（Windows 用系统语音）。
@@ -97,7 +99,7 @@ pub enum Feature {
 
 impl Feature {
     #[cfg(test)]
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::AuxCode,
         Self::Schemes,
         Self::AutoPhrase,
@@ -138,6 +140,7 @@ impl Feature {
         Self::SyllableJump,
         Self::CandidateFontWeight,
         Self::PairPunctuation,
+        Self::PairWrapSelection,
         Self::VerticalReverseAbove,
         Self::Pronounce,
         Self::PickChar,
@@ -220,6 +223,7 @@ impl Feature {
             Self::CandidateFontWeight => [Todo, Yes, No],
             Self::VerticalReverseAbove => [Yes, Yes, No],
             Self::PairPunctuation => [Yes, Yes, Todo],
+            Self::PairWrapSelection => [Todo, Yes, Todo],
             // 开机默认输入法是 Windows 的机制；macOS 没有「默认输入法」概念
             Self::DefaultIme => [No, Yes, No],
         }
@@ -270,6 +274,7 @@ impl Feature {
             Self::CandidateFontWeight => "候选字粗细",
             Self::VerticalReverseAbove => "竖排在光标上方时倒着排",
             Self::PairPunctuation => "成对符号自动补全",
+            Self::PairWrapSelection => "成对符号包住选中",
             Self::Pronounce => "发音（朗读高亮的候选）",
             Self::PickChar => "以词定字快捷键",
             Self::DefaultIme => "开机后设为默认输入法",
@@ -341,6 +346,7 @@ impl Feature {
                 (PageId::Language, "language.pair_punctuation"),
                 (PageId::Language, "language.english_pair_punctuation"),
             ],
+            Self::PairWrapSelection => &[(PageId::Language, "language.pair_wrap_selection")],
             Self::SwitchKeyCombos
             | Self::SystemCtrlSpace
             | Self::EnglishPunctuation

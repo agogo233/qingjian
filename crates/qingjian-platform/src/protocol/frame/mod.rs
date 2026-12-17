@@ -105,6 +105,11 @@ pub struct Frame {
     /// Windows TSF 据此只在组句中把真正命中的纯 `Ctrl + 字母` 动态登记为保留键，避免 Electron 等应用抢走 `Ctrl + Z` 等快捷键。
     #[serde(default)]
     pub syllable_jump_mask: u32,
+
+    /// 有选中时成对符号是否直接包住选中（`[general] pair_wrap_selection`）：Server 下发给 DLL，
+    /// DLL 在上屏这一步决定「包住」还是「照常补一对」。老 DLL 不认识此字段时按 `false`（不包）。
+    #[serde(default)]
+    pub pair_wrap_selection: bool,
 }
 
 impl Frame {

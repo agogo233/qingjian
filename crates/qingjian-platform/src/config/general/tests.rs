@@ -58,6 +58,17 @@ fn tenth_slot_is_labelled_zero() {
     assert_eq!(labels, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
 }
 
+/// 包住选中缺省值随平台：只有 Windows TSF 实现，缺省开；其他平台缺省关。
+#[test]
+fn pair_wrap_selection_defaults_to_windows_only() {
+    #[cfg(target_os = "windows")]
+    assert!(GeneralConfig::default().pair_wrap_selection);
+    #[cfg(not(target_os = "windows"))]
+    assert!(!GeneralConfig::default().pair_wrap_selection);
+    let general: GeneralConfig = toml::from_str("pair_wrap_selection = true\n").unwrap();
+    assert!(general.pair_wrap_selection);
+}
+
 /// 组句中标点先上屏候选缺省关（`[general] punct_commits`），保持标点进英文直输段的老行为。
 #[test]
 fn punct_commits_defaults_off() {

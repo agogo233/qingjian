@@ -44,7 +44,8 @@ pub(crate) fn preedit_string(frame: &Frame) -> String {
 
 /// 在编辑会话回调（持写锁 `ec`）里调：先落定 `commit`，再按 `preedit` 起 / 改 / 收组句，最后把光标位置报给 Server。
 /// 新起一段组句时顺手判输入框私密不私密（变了就告诉 Server）、把光标前的文字送给 Server（本地整句模型的前文）。
-/// `caret` 是成对符号要做的光标编辑（见 [`CaretEdit`]），在上屏这一步里一起做。
+/// `caret` 是成对符号要做的光标编辑（见 [`CaretEdit`]，在上屏这一步里一起做）；
+/// 没组句时刚补上的一对遇上文档里的选中，直接替换成「左 + 选中 + 右」包住，光标停在结尾。
 pub(crate) fn apply(
     shared: &Rc<Shared>,
     engine: &SharedClient,
@@ -73,10 +74,26 @@ pub(crate) fn apply(
             }
         }
         (Some(text), caret) => {
-            commit_text(shared, context, ec, text)?;
-            if let Some(CaretEdit::Back(back)) = caret {
-                shared.note_pair_insert();
-                move_caret(shared, context, ec, -(back as i32))?;
+            // 刚补上的一对（没组句、光标要退回那种）遇上有选中，直接替换成「左 + 选中 + 右」包住，
+            // 光标停在结尾；组句里上屏的是「候选 + 符号对」，跳过是越过补上的右半边，都不包；
+            // 系统代管的老控件会话结束就丢选区改动，光标落点不可知，也不包
+            // 开关（`[general] pair_wrap_selection`）关着同样不包，照常补一对
+            let wrapped = if let Some(CaretEdit::Back(_)) = caret
+                && shared.pair_wrap_selection()
+                && !shared.composing()
+                && !shared.has_composition()
+                && !transitory(context)
+            {
+                caret::wrap_selection(context, ec, text)?
+            } else {
+                false
+            };
+            if !wrapped {
+                commit_text(shared, context, ec, text)?;
+                if let Some(CaretEdit::Back(back)) = caret {
+                    shared.note_pair_insert();
+                    move_caret(shared, context, ec, -(back as i32))?;
+                }
             }
         }
         // 组句外按单次退格且刚补完一对空括号：本次退格本身已放行给应用删左半边，这里核对/短窗口删掉补上的右半边。
@@ -156,8 +173,9 @@ fn report_surrounding(engine: &SharedClient, before: String) {
 /// 也记下来：否则候选窗逐键跟着鼠标跑（#167）。
 /// 应用（全屏游戏）自己画候选时也不报：Server 没收到位置就不画候选窗。
 ///
-/// 宿主是系统界面（开始屏幕 / 任务栏搜索 / 商店应用）时改由**本进程**画候选窗：那些宿主的 z-band
-/// 比普通顶层窗高，Server 自绘窗会被盖住，而 DLL 进程里 owner 设成宿主窗口的分层窗跟宿主同带。
+/// 宿主命中 Shell 白名单（开始屏幕 / 任务栏搜索等，`immersive_host`）时才改由**本进程**画候选窗：
+/// 那些宿主的 z-band 比普通顶层窗高，Server 自绘窗会被盖住，而 DLL 进程里 owner 设成宿主窗口的分层窗跟宿主同带；
+/// 商店 / UWP 与普通桌面应用都在桌面层，仍由 Server 自绘、保留主题皮肤。
 fn report_caret(shared: &Shared, engine: &SharedClient, context: &ITfContext, ec: u32) {
     if shared.candidate_list().app_draws() {
         shared.hide_remote_candidates();

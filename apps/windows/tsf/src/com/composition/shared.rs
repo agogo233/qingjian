@@ -115,6 +115,10 @@ pub(crate) struct Shared {
     /// 让系统自带的记事本、Chromium 系应用这类组句外不转发 `VK_BACK` 的宿主也能触发空对退格双删。
     pair_backspace_armed: Cell<bool>,
 
+    /// 有选中时成对符号包住选中是否开（`[general] pair_wrap_selection`）：Server 随帧下发，
+    /// 老 Server 的帧没有此字段时按关。关则照常补一对、光标停中间。
+    pair_wrap_selection: Cell<bool>,
+
     /// 刚经 `SendInput` 回灌的 `VK_BACK` 还没经过 `OnTestKeyDown`：避免 `preflight_passthrough` 重复报给 Server。
     injected_backspace: Cell<bool>,
 
@@ -161,6 +165,7 @@ impl Shared {
             recent_injected_lefts: RefCell::new(RecentLefts::default()),
             last_pair_insert: Cell::new(None),
             pair_backspace_armed: Cell::new(false),
+            pair_wrap_selection: Cell::new(false),
             injected_backspace: Cell::new(false),
             client,
             candidate_list: CandidateList::default(),
@@ -273,6 +278,7 @@ impl Shared {
         self.syllable_jump_mask.set(frame.syllable_jump_mask);
         self.set_composing(!frame.is_empty());
         self.text_box.set(frame.panel_text_box);
+        self.pair_wrap_selection.set(frame.pair_wrap_selection);
         crate::com::service::on_composing_keys_changed();
     }
 
@@ -423,6 +429,11 @@ impl Shared {
     /// 是否需要保持瞬态退格保留键（刚补完空对且尚未按下别的键）。
     pub(crate) fn pair_backspace_armed(&self) -> bool {
         self.pair_backspace_armed.get()
+    }
+
+    /// 有选中时成对符号是否直接包住选中（[`Frame::pair_wrap_selection`]）。
+    pub(crate) fn pair_wrap_selection(&self) -> bool {
+        self.pair_wrap_selection.get()
     }
 
     /// 撤掉瞬态退格保留键（保留 `last_pair_insert` 给紧随的异步编辑会话判 2s 短窗口）。

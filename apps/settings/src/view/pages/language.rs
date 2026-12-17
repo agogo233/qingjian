@@ -126,7 +126,7 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             false,
         )?;
         rows.push(branch(ui, page, "pair", pair, |ui| {
-            Ok(vec![toggle_info(
+            let mut children = vec![toggle_info(
                 ui,
                 page,
                 tr("language.english_pair_punctuation"),
@@ -134,7 +134,20 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
                 ("general", "english_pair_punctuation"),
                 general.english_pair_punctuation,
                 !general.pair_punctuation,
-            )?])
+            )?];
+            if Feature::PairWrapSelection.here() {
+                // 两个成对补全都关时包住永远不会触发，开关置灰但不隐藏
+                children.push(toggle_info(
+                    ui,
+                    page,
+                    tr("language.pair_wrap_selection"),
+                    Some(tr("language.pair_wrap_selection_info")),
+                    ("general", "pair_wrap_selection"),
+                    general.pair_wrap_selection,
+                    !general.pair_punctuation && !general.english_pair_punctuation,
+                )?);
+            }
+            Ok(children)
         })?);
     }
     if Feature::AutoSpace.here() {

@@ -74,7 +74,9 @@ impl Router {
 
     fn raw_frame(&self) -> Frame {
         if let Some(translation) = &self.translation {
-            return self.translation_frame(translation);
+            let mut frame = self.translation_frame(translation);
+            frame.pair_wrap_selection = self.config.pair_wrap_selection;
+            return frame;
         }
         let mut frame = self.composed_frame();
         frame.symbol_panel = self.panel_open();
@@ -87,6 +89,7 @@ impl Router {
         } else {
             0
         };
+        frame.pair_wrap_selection = self.config.pair_wrap_selection;
         frame
     }
 
@@ -135,6 +138,7 @@ impl Router {
                 symbol_panel: false,
                 panel_text_box: false,
                 syllable_jump_mask: 0,
+                pair_wrap_selection: false,
                 differs: Vec::new(),
             },
             Some(Composed::Raw { text, cursor }) => Frame {
@@ -164,6 +168,7 @@ impl Router {
                 symbol_panel: false,
                 panel_text_box: false,
                 syllable_jump_mask: 0,
+                pair_wrap_selection: false,
                 differs: Vec::new(),
             },
             Some(Composed::Candidates {
@@ -268,6 +273,7 @@ impl Router {
                     symbol_panel: false,
                     panel_text_box: false,
                     syllable_jump_mask: 0,
+                    pair_wrap_selection: false,
                     differs,
                 }
             }
